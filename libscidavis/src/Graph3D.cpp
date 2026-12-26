@@ -327,21 +327,22 @@ void Graph3D::addMatrixData(Matrix *m)
 
     int cols = m->numCols();
     int rows = m->numRows();
-    double **data_matrix = Matrix::allocateMatrixData(rows, cols);
-    for (int i = 0; i < rows; i++) {
-        for (int j = 0; j < cols; j++)
-            data_matrix[i][j] = m->cell(i, j);
+    // the first index goes along x: columns
+    double **data_matrix = Matrix::allocateMatrixData(cols, rows);
+    for (int i = 0; i < cols; i++) {
+        for (int j = 0; j < rows; j++)
+            data_matrix[i][j] = m->cell(j, i);
     }
 
     sp->makeCurrent();
-    sp->loadFromData(data_matrix, rows, cols, m->xStart(), m->xEnd(), m->yStart(), m->yEnd());
+    sp->loadFromData(data_matrix, cols, rows, m->xStart(), m->xEnd(), m->yStart(), m->yEnd());
 
     double start, end;
     sp->coordinates()->axes[Z1].limits(start, end);
     sp->legend()->setLimits(start, end);
     sp->legend()->setMajors(legendMajorTicks);
 
-    Matrix::freeMatrixData(data_matrix, rows);
+    Matrix::freeMatrixData(data_matrix, cols);
 
     if (d_autoscale || first_time)
         findBestLayout();
@@ -694,13 +695,14 @@ void Graph3D::updateMatrixData(Matrix *m)
     int cols = m->numCols();
     int rows = m->numRows();
 
-    double **data = Matrix::allocateMatrixData(rows, cols);
-    for (int i = 0; i < rows; i++) {
-        for (int j = 0; j < cols; j++)
-            data[i][j] = m->cell(i, j);
+    // the first index goes along x: columns
+    double **data = Matrix::allocateMatrixData(cols, rows);
+    for (int i = 0; i < cols; i++) {
+        for (int j = 0; j < rows; j++)
+            data[i][j] = m->cell(j, i);
     }
 
-    sp->loadFromData(data, rows, cols, m->xStart(), m->xEnd(), m->yStart(), m->yEnd());
+    sp->loadFromData(data, cols, rows, m->xStart(), m->xEnd(), m->yStart(), m->yEnd());
 
     Qwt3D::Axis z_axis = sp->coordinates()->axes[Z1];
     double start, end;
@@ -711,7 +713,7 @@ void Graph3D::updateMatrixData(Matrix *m)
     sp->legend()->setLimits(start, end);
     sp->legend()->setMajors(legendMajorTicks);
 
-    Matrix::freeMatrixData(data, rows);
+    Matrix::freeMatrixData(data, cols);
     if (d_autoscale)
         findBestLayout();
     update();
@@ -1298,32 +1300,34 @@ void Graph3D::updateScalesFromMatrix(double xl, double xr, double yl, double yr,
     double yStart = qMin(d_matrix->yStart(), d_matrix->yEnd());
     double yEnd = qMax(d_matrix->yStart(), d_matrix->yEnd());
 
-    double dx = fabs((xEnd - xStart) / double(d_matrix->numCols() - 1));
-    double dy = fabs((yEnd - yStart) / double(d_matrix->numRows() - 1));
+    const int cols = d_matrix->numCols(), rows = d_matrix->numRows();
+    if (cols < 2 || rows < 2 || xStart == xEnd || yStart == yEnd)
+        return;
+    double dx = (xEnd - xStart) / (cols - 1);
+    double dy = (yEnd - yStart) / (rows - 1);
 
-    int nc = int(fabs(xr - xl) / dx) + 1;
-    int nr = int(fabs(yr - yl) / dy) + 1;
+    // 0.3 / 0.1 is a little less than 3: the last row or column must not get lost for that
+    const double eps = 1e-6;
+    int nc = int(fabs(xr - xl) / dx + eps) + 1;
+    int nr = int(fabs(yr - yl) / dy + eps) + 1;
 
     double x_begin = qMin(xl, xr);
     double y_begin = qMin(yl, yr);
+    // the coordinates of a matrix may go down
+    const bool xDown = d_matrix->xStart() > d_matrix->xEnd();
+    const bool yDown = d_matrix->yStart() > d_matrix->yEnd();
 
     double **data_matrix = Matrix::allocateMatrixData(nc, nr);
     for (int i = 0; i < nc; i++) {
-        double x = x_begin + i * dx;
+        const double column = (x_begin + i * dx - xStart) / dx;
         for (int j = 0; j < nr; j++) {
-            double y = y_begin + j * dy;
-            if (x >= xStart && x <= xEnd && y >= yStart && y <= yEnd) {
-                int k = abs((y - yStart) / dy);
-                int l = abs((x - xStart) / dx);
-                double val = d_matrix->cell(k, l);
-                if (val > zr)
-                    data_matrix[i][j] = zr;
-                else if (val < zl)
-                    data_matrix[i][j] = zl;
-                else
-                    data_matrix[i][j] = val;
-            } else
-                data_matrix[i][j] = 0.0;
+            const double row = (y_begin + j * dy - yStart) / dy;
+            data_matrix[i][j] = 0.0;
+            if (column > -eps && column < cols - 1 + eps && row > -eps && row < rows - 1 + eps) {
+                const int l = xDown ? cols - 1 - qRound(column) : qRound(column);
+                const int k = yDown ? rows - 1 - qRound(row) : qRound(row);
+                data_matrix[i][j] = qBound(zl, d_matrix->cell(k, l), zr);
+            }
         }
     }
     sp->loadFromData(data_matrix, nc, nr, xl, xr, yl, yr);

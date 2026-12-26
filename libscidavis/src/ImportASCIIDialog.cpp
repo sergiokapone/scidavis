@@ -293,7 +293,7 @@ QLocale ImportASCIIDialog::decimalSeparators()
     QLocale locale;
     switch (boxDecimalSeparator->currentIndex()) {
     case 0:
-        locale = QLocale::system();
+        locale = QLocale(); // the one of the program, which the box shows
         break;
     case 1:
         locale = QLocale::c();

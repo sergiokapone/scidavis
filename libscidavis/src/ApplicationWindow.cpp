@@ -2663,6 +2663,8 @@ MultiLayer *ApplicationWindow::multilayerPlot(const QStringList &colList)
         int pos = s.indexOf(":", 0);
         QString caption = s.left(pos) + "_";
         Table *w = (Table *)table(caption);
+        if (!w)
+            continue;
 
         int posX = s.indexOf("(X)", pos);
         QString xColName = caption + s.mid(pos + 2, posX - pos - 2);
@@ -3398,6 +3400,20 @@ void ApplicationWindow::defineErrorBars(const QString &name, int type, const QSt
     if (xColName.isEmpty())
         return;
 
+    bool ok = true;
+    double fraction = 0.0;
+    if (type == 0) {
+        fraction = QLocale().toDouble(percent, &ok);
+        if (!ok)
+            fraction = QString(percent).replace(",", ".").toDouble(&ok);
+        fraction = fabs(fraction) / 100.0;
+    }
+    if (!ok) {
+        QMessageBox::critical(this, tr("Error bars error"),
+                              tr("Please enter a number for the percentage!"));
+        return;
+    }
+
     Column *errors = new Column("1", SciDAVis::ColumnMode::Numeric);
     Column *data;
     if (direction == QwtErrorPlotCurve::Horizontal) {
@@ -3407,26 +3423,25 @@ void ApplicationWindow::defineErrorBars(const QString &name, int type, const QSt
         errors->setPlotDesignation(SciDAVis::yErr);
         data = w->d_future_table->column(name);
     }
-    if (!data)
+    if (!data) {
+        delete errors;
         return;
-
-    int rows = data->rowCount();
-    if (type == 0) {
-        double fraction = percent.toDouble() / 100.0;
-        for (int i = 0; i < rows; i++)
-            errors->setValueAt(i, data->valueAt(i) * fraction);
-    } else if (type == 1) {
-        double average = 0.0;
-        double dev = 0.0;
-        for (int i = 0; i < rows; i++)
-            average += data->valueAt(i);
-        average /= rows;
-        for (int i = 0; i < rows; i++)
-            dev += pow(data->valueAt(i) - average, 2);
-        dev = sqrt(dev / rows);
-        for (int i = 0; i < rows; i++)
-            errors->setValueAt(i, dev);
     }
+
+    // rows without a value have no error, and they do not count for the deviation
+    const int rows = data->rowCount();
+    int n = 0;
+    double average = 0.0, dev = 0.0;
+    for (int i = 0; i < rows; i++)
+        if (!data->isInvalid(i)) {
+            const double diff = data->valueAt(i) - average;
+            average += diff / ++n;
+            dev += diff * (data->valueAt(i) - average);
+        }
+    dev = n > 1 ? sqrt(dev / (n - 1)) : 0.0;
+    for (int i = 0; i < rows; i++)
+        if (!data->isInvalid(i))
+            errors->setValueAt(i, type == 0 ? fabs(data->valueAt(i)) * fraction : dev);
     w->d_future_table->addChild(errors);
     g->addErrorBars(xColName, name, w, errors->name(), direction);
 }
@@ -3443,11 +3458,11 @@ void ApplicationWindow::defineErrorBars(const QString &curveName, const QString 
     }
 
     Table *errTable = table(errColumnName);
+    if (!errTable || errTable->colIndex(errColumnName) < 0)
+        return;
     if (w->numRows() != errTable->numRows()) {
         QMessageBox::critical(this, tr("Error"),
                               tr("The selected columns have different numbers of rows!"));
-
-        addErrorBars();
         return;
     }
 
@@ -3455,7 +3470,6 @@ void ApplicationWindow::defineErrorBars(const QString &curveName, const QString 
     if (errTable->d_future_table->column(errCol)->dataType() != SciDAVis::TypeDouble) {
         QMessageBox::critical(this, tr("Error"),
                               tr("You can only define error bars for numeric columns."));
-        addErrorBars();
         return;
     }
 
@@ -5987,6 +6001,74 @@ void ApplicationWindow::saveSettings()
     settings.endGroup(); // ExportImage
 }
 
+QString ApplicationWindow::completeFileName(QString &fileName, const QString &filter)
+{
+    QStringList known { "eps", "ps", "pdf", "svg", "txt", "csv", "dat" };
+    for (const QByteArray &f : QImageWriter::supportedImageFormats())
+        known << QString(f).toLower();
+    // the suffix that was typed is the format; "fig 1.5" has none
+    const QString suffix = QFileInfo(fileName).suffix().toLower();
+    if (known.contains(suffix))
+        return "." + suffix;
+
+    QString format = filter;
+    format.remove("*");
+    fileName += format;
+    // the file dialog has asked about the name without the suffix
+    if (QFile::exists(fileName)
+        && QMessageBox::question(this, tr("Overwrite file?"),
+                                 tr("A file called: <p><b>%1</b><p>already exists. "
+                                    "Do you want to overwrite it?")
+                                         .arg(fileName))
+                != QMessageBox::Yes)
+        return QString();
+    return format.toLower();
+}
+
+bool ApplicationWindow::writeGraphFile(MultiLayer *plot, Graph *layer, Graph3D *plot3D,
+                                       const QString &fileName, const QString &format,
+                                       ImageExportDialog *options)
+{
+    const bool existed = QFile::exists(fileName);
+    QFile file(fileName);
+    if (!file.open(QIODevice::ReadWrite)) {
+        QApplication::restoreOverrideCursor();
+        QMessageBox::critical(this, tr("Export Error"),
+                              tr("Could not write to file: <br><h4> %1 </h4><p>Please verify that "
+                                 "you have the right to write to this location!")
+                                      .arg(fileName));
+        return false;
+    }
+    file.close();
+    if (!existed)
+        file.remove(); // PostScript of a 2D graph becomes a PDF with another name
+
+    const bool vector = format == ".eps" || format == ".ps" || format == ".pdf";
+    const bool figure = options->figureMode() && plot && (format == ".pdf" || format == ".svg");
+    if (figure)
+        plot->exportFigure(fileName, options->figureWidthMm(), options->figureHeightMm(),
+                           options->color());
+    else if (vector || format == ".svg") {
+        if (plot3D)
+            plot3D->exportVector(fileName, format.mid(1));
+        else if (format == ".svg")
+            plot ? plot->exportSVG(fileName) : layer->exportSVG(fileName);
+        else if (plot)
+            plot->exportVector(fileName, options->resolution(), options->color(),
+                               options->keepAspect(), options->pageSize(),
+                               options->pageOrientation());
+        else
+            layer->exportVector(fileName, options->resolution(), options->color(),
+                                options->keepAspect(), options->pageSize(),
+                                options->pageOrientation());
+    } else if (plot3D)
+        plot3D->exportImage(fileName, options->quality());
+    else
+        plot ? plot->exportImage(fileName, options->quality())
+             : layer->exportImage(fileName, options->quality());
+    return true;
+}
+
 void ApplicationWindow::exportGraph()
 {
     QWidget *w = currentWindow();
@@ -6017,49 +6099,10 @@ void ApplicationWindow::exportGraph()
     if (ied->selectedFiles().isEmpty())
         return;
 
-    QString selected_filter = ied->selectedNameFilter();
     QString file_name = ied->selectedFiles()[0];
-    QFileInfo file_info(file_name);
-    if (!file_info.fileName().contains("."))
-        file_name.append(selected_filter.remove("*"));
-
-    QFile file(file_name);
-    if (!file.open(QIODevice::WriteOnly)) {
-        QMessageBox::critical(this, tr("Export Error"),
-                              tr("Could not write to file: <br><h4> %1 </h4><p>Please verify that "
-                                 "you have the right to write to this location!")
-                                      .arg(file_name));
-        return;
-    }
-
-    if (selected_filter.contains(".eps") || selected_filter.contains(".pdf")
-        || selected_filter.contains(".ps")) {
-        if (plot3D)
-            plot3D->exportVector(file_name, selected_filter.remove(QRegularExpression("\\.")));
-        else if (plot2D && ied->figureMode() && selected_filter.contains(".pdf"))
-            plot2D->exportFigure(file_name, ied->figureWidthMm(), ied->figureHeightMm(),
-                                 ied->color());
-        else if (plot2D)
-            plot2D->exportVector(file_name, ied->resolution(), ied->color(), ied->keepAspect(),
-                                 ied->pageSize(), ied->pageOrientation());
-    } else if (selected_filter.contains(".svg")) {
-        if (plot2D && ied->figureMode())
-            plot2D->exportFigure(file_name, ied->figureWidthMm(), ied->figureHeightMm());
-        else if (plot2D)
-            plot2D->exportSVG(file_name);
-        else
-            plot3D->exportVector(file_name, "svg");
-    } else {
-        QList<QByteArray> list = QImageWriter::supportedImageFormats();
-        for (int i = 0; i < (int)list.count(); i++) {
-            if (selected_filter.contains("." + (list[i]).toLower())) {
-                if (plot2D)
-                    plot2D->exportImage(file_name, ied->quality());
-                else if (plot3D)
-                    plot3D->exportImage(file_name, ied->quality());
-            }
-        }
-    }
+    const QString format = completeFileName(file_name, ied->selectedNameFilter());
+    if (!format.isEmpty())
+        writeGraphFile(plot2D, 0, plot3D, file_name, format, ied);
 }
 
 void ApplicationWindow::exportPgfplots()
@@ -6108,33 +6151,10 @@ void ApplicationWindow::exportLayer()
     if (ied->selectedFiles().isEmpty())
         return;
 
-    QString selected_filter = ied->selectedNameFilter();
     QString file_name = ied->selectedFiles()[0];
-    QFileInfo file_info(file_name);
-    if (!file_info.fileName().contains("."))
-        file_name.append(selected_filter.remove("*"));
-
-    QFile file(file_name);
-    if (!file.open(QIODevice::WriteOnly)) {
-        QMessageBox::critical(this, tr("Export Error"),
-                              tr("Could not write to file: <br><h4> %1 </h4><p>Please verify that "
-                                 "you have the right to write to this location!")
-                                      .arg(file_name));
-        return;
-    }
-
-    if (selected_filter.contains(".eps") || selected_filter.contains(".pdf")
-        || selected_filter.contains(".ps"))
-        g->exportVector(file_name, ied->resolution(), ied->color(), ied->keepAspect(),
-                        ied->pageSize(), ied->pageOrientation());
-    else if (selected_filter.contains(".svg"))
-        g->exportSVG(file_name);
-    else {
-        QList<QByteArray> list = QImageWriter::supportedImageFormats();
-        for (int i = 0; i < (int)list.count(); i++)
-            if (selected_filter.contains("." + (list[i]).toLower()))
-                g->exportImage(file_name, ied->quality());
-    }
+    const QString format = completeFileName(file_name, ied->selectedNameFilter());
+    if (!format.isEmpty())
+        writeGraphFile(0, g, 0, file_name, format, ied);
 }
 
 void ApplicationWindow::exportAllGraphs()
@@ -6208,35 +6228,8 @@ void ApplicationWindow::exportAllGraphs()
                 return;
             }
         }
-        if (!f.open(QIODevice::WriteOnly)) {
-            QApplication::restoreOverrideCursor();
-            QMessageBox::critical(
-                    this, tr("Export Error"),
-                    tr("Could not write to file: <br><h4>%1</h4><p>"
-                       "Please verify that you have the right to write to this location!")
-                            .arg(file_name));
+        if (!writeGraphFile(plot2D, 0, plot3D, file_name, file_suffix, ied))
             return;
-        }
-        if (file_suffix.contains(".eps") || file_suffix.contains(".pdf")
-            || file_suffix.contains(".ps")) {
-            if (plot3D)
-                plot3D->exportVector(file_name, file_suffix.remove("."));
-            else if (plot2D)
-                plot2D->exportVector(file_name, ied->resolution(), ied->color());
-        } else if (file_suffix.contains(".svg")) {
-            if (plot2D)
-                plot2D->exportSVG(file_name);
-        } else {
-            QList<QByteArray> list = QImageWriter::supportedImageFormats();
-            for (int i = 0; i < (int)list.count(); i++) {
-                if (file_suffix.contains("." + (list[i]).toLower())) {
-                    if (plot2D)
-                        plot2D->exportImage(file_name, ied->quality());
-                    else if (plot3D)
-                        plot3D->exportImage(file_name, ied->quality());
-                }
-            }
-        }
     }
 
     QApplication::restoreOverrideCursor();
@@ -6832,12 +6825,9 @@ void ApplicationWindow::exportASCII(const QString &tableName, const QString &sep
             QFileDialog::getSaveFileName(this, tr("Choose a filename to save under"), asciiDirPath,
                                          "*.txt;;*.csv;;*.dat;;*.DAT", &selectedFilter);
     if (!fname.isEmpty()) {
-        QFileInfo fi(fname);
-        QString baseName = fi.fileName();
-        if (baseName.contains(".") == 0)
-            fname.append(selectedFilter.remove("*"));
-
-        asciiDirPath = fi.absolutePath();
+        asciiDirPath = QFileInfo(fname).absolutePath();
+        if (completeFileName(fname, selectedFilter).isEmpty())
+            return;
 
         QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
         t->exportASCII(fname, sep, colNames, expSelection);
@@ -10363,6 +10353,11 @@ void ApplicationWindow::pixelLineProfile()
     if (!g)
         return;
 
+    if (!dynamic_cast<ImageMarker *>(g->selectedMarkerPtr())) {
+        QMessageBox::warning(this, tr("Warning"), tr("Please select an image first!"));
+        return;
+    }
+
     bool ok;
     int res = QInputDialog::getInt(this, tr("Set the number of pixels to average"),
                                    tr("Number of averaged pixels"), 1, 1, 2000, 2, &ok);
@@ -10388,10 +10383,7 @@ void ApplicationWindow::intensityTable()
 Matrix *ApplicationWindow::importImage(const QString &fileName)
 {
     QImage image(fileName);
-    if (image.isNull())
-        return NULL;
-
-    Matrix *m = Matrix::fromImage(image, scriptEnv);
+    Matrix *m = image.isNull() ? NULL : Matrix::fromImage(image, scriptEnv);
     if (!m) {
         QMessageBox::information(0, tr("Error importing image"),
                                  tr("Import of image '%1' failed").arg(fileName));
@@ -10548,6 +10540,7 @@ Matrix *ApplicationWindow::openMatrix(ApplicationWindow *app, const QStringList 
         XmlStreamReader reader(xml);
         reader.readNext();
         reader.readNext(); // read the start document
+        const QString savedName = reader.attributes().value("name").toString();
         if (w->d_future_matrix->load(&reader) == false) {
             QString msg_text = reader.errorString();
             QMessageBox::critical(this, tr("Error reading matrix from project file"), msg_text);
@@ -10560,6 +10553,9 @@ Matrix *ApplicationWindow::openMatrix(ApplicationWindow *app, const QStringList 
                 msg_text += str + "\n";
             QMessageBox::warning(this, tr("Project loading partly failed"), msg_text);
         }
+        // as for tables: the maps and surfaces of an appended project belong to its own matrices
+        if (!savedName.isEmpty() && w->name() != savedName)
+            renamedTables << savedName << w->name();
         restoreWindowGeometry(app, w, flist.at(index));
 
         activateSubWindow(w);
@@ -13385,10 +13381,14 @@ Graph3D *ApplicationWindow::openMatrixPlot3D(const QString &caption, const QStri
     if (!m)
         return 0;
 
+    QString label = caption;
+    if (alreadyUsedName(label)) // an appended project
+        label = generateUniqueName(tr("Graph"));
+
     Graph3D *plot = new Graph3D("", &d_workspace, 0, Qt::Widget);
     plot->setAttribute(Qt::WA_DeleteOnClose);
-    plot->setWindowTitle(caption);
-    plot->setName(caption);
+    plot->setWindowTitle(label);
+    plot->setName(label);
     plot->addMatrixData(m, xl, xr, yl, yr, zl, zr);
     plot->update();
 

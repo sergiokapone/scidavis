@@ -911,6 +911,14 @@
         <translation>Ця функція недоступна для кривих, заданих користувачем!</translation>
     </message>
     <message>
+        <source>Please select an image first!</source>
+        <translation>Спершу виберіть зображення!</translation>
+    </message>
+    <message>
+        <source>Please enter a number for the percentage!</source>
+        <translation>Введіть число для відсотка!</translation>
+    </message>
+    <message>
         <location filename="../../libscidavis/src/ApplicationWindow.cpp" line="3213"/>
         <source>The selected columns have different numbers of rows!</source>
         <translation>Вибрані стовпці мають різну кількість рядків!</translation>

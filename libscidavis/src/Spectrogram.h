@@ -161,7 +161,8 @@ public:
 
     QRectF pixelHint(const QRectF &) const override
     {
-        return QRectF(0, 0, qAbs(dx), qAbs(dy));
+        // the pixels of the picture begin where the cells begin
+        return QRectF(d_xi.minValue(), d_yi.minValue(), qAbs(dx), qAbs(dy));
     }
 
     double value(double x, double y) const override;

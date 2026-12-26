@@ -9,6 +9,15 @@
 - Figure style: a style "Default, as in a new graph", which brings back the look set in Preferences > 2D Plots.
 - Fixes: A figure style painted error bars in a colour of their own; they take the colour of their curve now.
 - New error bars start at the edge of the symbol and are not drawn over it ("Through Symbol" is off); in saved projects nothing changes.
+- Fixes: 3D surface of a matrix: x and y were exchanged (a matrix that is not square was drawn wrong), the plot looked different after opening the project; matrices with coordinates that go down; the last row or column does not get lost.
+- Fixes: Maps of a matrix (gray, colour, contours): the lowest row was drawn as the row above it, cells were shifted when the coordinates do not begin at a multiple of the step; contour lines: a level more after each change of the matrix.
+- Fixes: Append project: maps and 3D surfaces use the matrices of the appended project; a 3D plot gets a name of its own.
+- Fixes: Tables whose columns have different lengths: a row that a column does not have is empty, not a zero.
+- Fixes: Export of graphs: the ending typed in the name chooses the format, a question before an existing file is overwritten, "Export all" uses the options of the dialog and writes 3D plots as SVG, no empty files are left; .ps is written like .eps.
+- Fixes: Import ASCII: the "default" decimal separator is the one that the dialog shows; import of an image that cannot be read says so.
+- Fixes: Plot wizard: columns with similar names of tables, curves in the order of the list, a message for a curve without Y or Z.
+- Fixes: Error bars dialog: percentage with a decimal comma, positive errors for negative values, standard deviation of the filled cells only.
+- Fixes: Line profile of an image: pixels outside of the image are not averaged; a message if no image is selected.
 - Fixes: Fits: "Scale Errors with sqrt(Chi^2/doF)" for data without Y errors multiplied the errors of the parameters by that factor twice. The tables of parameters and covariances now have the scaled errors too, when scaling is on.
 - Fixes: Fits of Lorentz peaks with the Nelder-Mead Simplex returned the start values with Chi^2 = 0 and R^2 = 1.
 - Fixes: Fits with Y errors: when the data had empty cells, the errors were taken from wrong rows. A column of errors with an empty cell or a zero for a fitted point is refused.

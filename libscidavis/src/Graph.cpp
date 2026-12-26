@@ -1375,7 +1375,8 @@ void Graph::exportVector(const QString &fileName, int, bool color, bool keepAspe
     printer.setFullPage(true);
 
     printer.setOutputFileName(fileName);
-    if (fileName.contains(".eps")) {
+    if (fileName.endsWith(".eps", Qt::CaseInsensitive)
+        || fileName.endsWith(".ps", Qt::CaseInsensitive)) {
         QMessageBox::warning(this, tr("Warning"),
                              tr("Output in postscript format is not available for Qt5, using PDF"));
         printer.setOutputFormat(QPrinter::PdfFormat);

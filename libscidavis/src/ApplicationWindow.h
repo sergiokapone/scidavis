@@ -86,6 +86,7 @@ class ScalePicker;
 class Graph3D;
 class Note;
 class MultiLayer;
+class ImageExportDialog;
 class FunctionDialog;
 class Plot3DDialog;
 class MyWidget;
@@ -1015,6 +1016,14 @@ public slots:
 
 signals:
     void modified();
+
+private:
+    //! The format of a file to export: its suffix, or the one of the filter, which is then added to
+    //! the name. Empty if the file with the new name exists and must stay.
+    QString completeFileName(QString &fileName, const QString &filter);
+    //! Writes a graph, one layer or a 3D plot with the options of the export dialog.
+    bool writeGraphFile(MultiLayer *plot, Graph *layer, Graph3D *plot3D, const QString &fileName,
+                        const QString &format, ImageExportDialog *options);
 
 private slots:
     void showHelp();

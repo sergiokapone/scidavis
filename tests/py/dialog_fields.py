@@ -12,6 +12,13 @@ def call(name, *args):
     QtCore.QMetaObject.invokeMethod(M.app, name, DIRECT, *args)
 
 
+def opengl():
+    """Can this computer draw 3D at all? Qt needs OpenGL 2, Windows without a video driver has 1.1."""
+    from PyQt6 import QtGui
+    context = QtGui.QOpenGLContext()
+    return context.create() and context.format().majorVersion() >= 2
+
+
 def with_dialog(opener, work):
     """Opens the dialog, modal or not, runs work(dialog) and closes it; what work returned (or raised)."""
     got = {}

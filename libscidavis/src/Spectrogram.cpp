@@ -52,14 +52,7 @@ Spectrogram::Spectrogram(Matrix *m)
       color_map(LinearColorMap())
 {
     setData(new MatrixData(m));
-    double step = fabs(data()->interval(Qt::ZAxis).maxValue() - data()->interval(Qt::ZAxis).minValue()) / 5.0;
-
-    QList<double> contourLevels;
-    for (double level = data()->interval(Qt::ZAxis).minValue() + step; level < data()->interval(Qt::ZAxis).maxValue();
-         level += step)
-        contourLevels += level;
-
-    setContourLevels(contourLevels);
+    setLevelsNumber(5);
 }
 
 void Spectrogram::updateData(Matrix *m)
@@ -84,12 +77,11 @@ void Spectrogram::updateData(Matrix *m)
 
 void Spectrogram::setLevelsNumber(int levels)
 {
-    double step = fabs(data()->interval(Qt::ZAxis).maxValue() - data()->interval(Qt::ZAxis).minValue()) / (double)levels;
-
+    // counted, not added up: 0.1 + 0.1 + ... stays below 1 after ten steps and gave one level more
+    const QwtInterval z = data()->interval(Qt::ZAxis);
     QList<double> contourLevels;
-    for (double level = data()->interval(Qt::ZAxis).minValue() + step; level < data()->interval(Qt::ZAxis).maxValue();
-         level += step)
-        contourLevels += level;
+    for (int i = 1; i < levels; i++)
+        contourLevels += z.minValue() + i * z.width() / levels;
 
     setContourLevels(contourLevels);
 }
@@ -290,11 +282,10 @@ QString Spectrogram::saveToString()
 
 double MatrixData::value(double x, double y) const
 {
-    int i = abs((int)floor((y - y_start) / dy - 1));
-    int j = abs((int)floor((x - x_start) / dx));
-
-    if (d_m && i < n_rows && j < n_cols)
-        return d_m[i][j];
-    else
+    if (!d_m || n_rows < 1 || n_cols < 1)
         return 0.0;
+    // row 0 begins at y_start, column 0 at x_start; the far edges belong to the last ones
+    const int i = qBound(0, (int)floor((y - y_start) / dy), n_rows - 1);
+    const int j = qBound(0, (int)floor((x - x_start) / dx), n_cols - 1);
+    return d_m[i][j];
 }

@@ -2,7 +2,7 @@
 import os, re, sys, zlib
 sys.path.insert(0, os.environ["SCIDAVIS_TESTS_DIR"])
 from harness import *
-from dialog_fields import call, W, QtCore, QtTest
+from dialog_fields import opengl, call, W, QtCore, QtTest
 
 
 def printed(name, action):
@@ -35,13 +35,6 @@ def by_menu(w):
     w.setFocus()
     QtTest.QTest.qWait(50)
     call("print")
-
-
-def opengl():
-    """Can this computer draw 3D at all? Qt needs OpenGL 2, Windows without a video driver has 1.1."""
-    from PyQt6 import QtGui
-    context = QtGui.QOpenGLContext()
-    return context.create() and context.format().majorVersion() >= 2
 
 
 def table(rows, name="Pr"):
