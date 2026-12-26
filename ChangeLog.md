@@ -9,6 +9,9 @@
 - Figure style: a style "Default, as in a new graph", which brings back the look set in Preferences > 2D Plots.
 - Fixes: A figure style painted error bars in a colour of their own; they take the colour of their curve now.
 - New error bars start at the edge of the symbol and are not drawn over it ("Through Symbol" is off); in saved projects nothing changes.
+- Export to gnuplot and pgfplots: bars, histograms, areas and error bars are exported as such, not as lines; curves of the right and top axes go to these axes; axes with dates, months, days and texts keep their labels. Curves that cannot be exported (pie charts, box plots, vectors, maps) are named in a message.
+- Fixes: The largest value was missing in a histogram when it was a whole number.
+- Fixes: Labels of axes: a text of a row appeared also between the rows, names of days and months could be one off, a formula with exp(y) gave zeros, a saved axis with dates and no beginning could crash the program.
 - Fixes: Context menus: nothing appeared over a hidden curve; Properties in the menu of a window showed another window; the lists "Depends on" and "Depending Graphs" had wrong or empty entries (functions, matrices with "_" in the name, similar names); a pie has no empty menu Analyze.
 - Fixes: The legend of a copied layer was selected without a sign of it: the right button gave its menu, Delete removed it. A note with text (.md) could be run as code by the keys and the menu of the program.
 - Fixes: Layers: Alt+wheel did not change the width, the wheel took a layer beside the mouse; F10 and F12 in a graph without layers could crash the program; the cursor stayed changed when a graph was closed before the place of a new text was chosen.

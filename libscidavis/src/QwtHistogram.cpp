@@ -33,6 +33,7 @@
 #include <QLocale>
 
 #include <gsl/gsl_vector.h>
+#include <cmath>
 #include <gsl/gsl_histogram.h>
 
 QwtHistogram::QwtHistogram(Table *t, const QString &name, int startRow, int endRow)
@@ -101,6 +102,12 @@ void QwtHistogram::setBinning(bool autoBin, double size, double begin, double en
     d_bin_size = size;
     d_begin = begin;
     d_end = end;
+}
+
+// The end of the last bin belongs to it: a whole number that is the maximum was in no bin at all
+static double inLastBin(double value, double end)
+{
+    return value == end ? std::nextafter(end, value - 1) : value;
 }
 
 bool QwtHistogram::loadData()
@@ -177,7 +184,7 @@ bool QwtHistogram::loadData()
     }
 
     for (int i = 0; i < size; i++)
-        gsl_histogram_increment(h, Y[i]);
+        gsl_histogram_increment(h, inLastBin(Y[i], d_autoBin ? d_end : NAN));
 
     std::vector<double> X(n); // stores ranges (x) and bins (y)
     Y.resize(n);
@@ -232,7 +239,7 @@ void QwtHistogram::initData(const QVector<double> &Y, int size)
     gsl_histogram_set_ranges_uniform(h, floor(min), ceil(max));
 
     for (int i = 0; i < size; i++)
-        gsl_histogram_increment(h, Y[i]);
+        gsl_histogram_increment(h, inLastBin(Y[i], d_end));
 
     for (int i = 0; i < n; i++) {
         y[i] = gsl_histogram_get(h, i);

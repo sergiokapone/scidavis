@@ -4,6 +4,8 @@
  ***************************************************************************/
 #include <QStringConverter>
 #include "PgfplotsExport.h"
+#include "CurveExport.h"
+#include <QMap>
 #include "Graph.h"
 #include "Plot.h"
 #include "PlotCurve.h"
@@ -106,6 +108,9 @@ QString tableName(int n) // \sdtableA, \sdtableB ... (control sequences cannot c
     return "\\sdtable" + s;
 }
 
+// which axes the curve belongs to: 0 is left and bottom
+int pair(const ExportCurve &c) { return (c.top ? 1 : 0) + (c.right ? 2 : 0); }
+
 } // namespace
 
 namespace PgfplotsExport {
@@ -123,60 +128,98 @@ bool write(Graph *g, const QString &texPath, QString *err)
     const QFileInfo fi(texPath);
     const QString base = fi.absolutePath() + "/" + fi.completeBaseName();
 
-    QStringList colorDefs, tables, plots;
+    QStringList skipped;
+    const QList<ExportCurve> curves = exportCurves(g, &skipped);
+    if (curves.isEmpty())
+        return fail(QObject::tr("The layer has no curves to export."));
+
+    QStringList colorDefs, tables;
+    // the axes left and bottom, then a second pair above it for curves of the right or top axis
+    QMap<int, QStringList> plots;
     int n = 0;
-    for (int key : plot->curveKeys()) {
-        QwtPlotCurve *c = plot->curve(key);
-        if (!c || !c->isVisible() || c->dataSize() < 1)
-            continue;
-        if (auto *pc = dynamic_cast<PlotCurve *>(c); pc && pc->type() == Graph::ErrorBars)
-            continue;
+    for (const ExportCurve &c : curves) {
+        const bool errors = c.kind == ExportCurve::YErrors || c.kind == ExportCurve::XErrors;
+        const bool bars = c.kind == ExportCurve::Bars || c.kind == ExportCurve::HorizontalBars;
         const QString datName = fi.completeBaseName() + QString("_%1.dat").arg(n + 1);
         QFile df(base + QString("_%1.dat").arg(n + 1));
         if (!df.open(QIODevice::WriteOnly | QIODevice::Text))
             return fail(df.errorString());
         QTextStream d(&df);
-        d << "x y\n";
-        for (int i = 0; i < c->dataSize(); ++i)
-            d << QString::number(curveX(c, i), 'g', 15) << " " << QString::number(curveY(c, i), 'g', 15)
-              << "\n";
+        d << (errors ? "x y minus plus\n" : "x y\n");
+        for (int i = 0; i < c.x.size(); ++i) {
+            d << QString::number(c.x[i], 'g', 15) << " " << QString::number(c.y[i], 'g', 15);
+            if (errors) {
+                const double v = c.kind == ExportCurve::XErrors ? c.x[i] : c.y[i];
+                d << " " << QString::number(v - c.low[i], 'g', 15) << " " << QString::number(c.high[i] - v, 'g', 15);
+            }
+            d << "\n";
+        }
+        d.flush();
+        if (df.error() != QFileDevice::NoError)
+            return fail(df.errorString());
         df.close();
 
-        const QPen pen = c->pen();
-        const Symbol sym = curveSymbol(c);
-        const bool hasSym = sym.style() != QwtSymbol::NoSymbol;
-        const bool hasLine = c->style() != QwtPlotCurve::NoCurve && pen.style() != Qt::NoPen;
-        const QColor col = hasLine ? pen.color() : sym.pen().color();
-        colorDefs << QString("\\definecolor{%1}{HTML}{%2}")
-                             .arg(colorName(n), col.name().mid(1).toUpper());
+        const QColor col = c.hasLine || errors ? c.pen.color() : c.symbol.pen().color();
+        colorDefs << QString("\\definecolor{%1}{HTML}{%2}").arg(colorName(n), col.name().mid(1).toUpper());
         tables << QString("\\pgfplotstableread{%1}%2").arg(datName, tableName(n));
+        const bool filled = c.brush.style() != Qt::NoBrush && !errors;
+        if (filled)
+            colorDefs << QString("\\definecolor{%1fill}{HTML}{%2}").arg(colorName(n), c.brush.color().name().mid(1).toUpper());
 
         QStringList opt;
         opt << "color=" + colorName(n);
-        if (hasLine) {
-            opt << QString("line width=%1pt").arg(num(qMax(0.3, pen.widthF() * 0.75)));
-            opt << dash(pen.style());
-            if (c->style() == QwtPlotCurve::Steps)
-                opt << "const plot";
+        const QString width = QString("line width=%1pt").arg(num(qMax(0.3, c.pen.widthF() * 0.75)));
+        if (errors) {
+            const char *dir = c.kind == ExportCurve::XErrors ? "x" : "y";
+            opt << "only marks" << "mark=none" << "forget plot"
+                << QString("error bars/.cd, %1 dir=both, %1 explicit, error bar style={%2}, error mark options={%2, mark size=2pt, rotate=90}")
+                           .arg(dir, width);
+            plots[pair(c)] << QString("\\addplot[%1] table[x=x, y=y, %2 error minus=minus, %2 error plus=plus] {%3};")
+                                     .arg(opt.join(", "), dir, tableName(n));
+            ++n;
+            continue;
+        }
+        if (c.hasLine || bars) {
+            opt << width << dash(c.pen.style());
+            switch (c.kind) {
+            case ExportCurve::StepsLate: opt << "const plot"; break;
+            case ExportCurve::StepsEarly: opt << "const plot mark right"; break;
+            case ExportCurve::Sticks: opt << "ycomb"; break;
+            case ExportCurve::Bars:
+            case ExportCurve::HorizontalBars:
+                opt << (c.kind == ExportCurve::Bars ? "ybar" : "xbar") << "bar shift=0pt"
+                    << "bar width=" + QString::number(c.barWidth, 'f', 8);
+                if (!c.hasLine)
+                    opt << "draw=none";
+                break;
+            default: break;
+            }
         } else {
             opt << "only marks";
         }
-        if (hasSym) {
-            opt << "mark=" + mark(sym.style());
-            opt << QString("mark size=%1pt").arg(num(qMax(0.8, sym.size().width() * 0.375), 2));
+        if (filled)
+            opt << QString("fill=%1fill").arg(colorName(n));
+        if (c.hasSymbol && !bars) {
+            opt << "mark=" + mark(c.symbol.style());
+            opt << QString("mark size=%1pt").arg(num(qMax(0.8, c.symbol.size().width() * 0.375), 2));
             QStringList mo = { "solid" };
-            if (sym.style() == QwtSymbol::DTriangle)
+            if (c.symbol.style() == QwtSymbol::DTriangle)
                 mo << "rotate=180";
             opt << "mark options={" + mo.join(", ") + "}";
         } else {
             opt << "mark=none";
         }
-        plots << QString("\\addplot[%1] table[x=x, y=y] {%2};\n\\addlegendentry{%3}")
-                         .arg(opt.join(", "), tableName(n), tex(c->title().text()));
+        const QString options = opt.join(", ");
+        QString plot = QString("\\addplot[%1] table[x=x, y=y] {%2}%3;")
+                               .arg(options, tableName(n), filled && !bars ? " \\closedcycle" : "");
+        const QString entry = "\n\\addlegendentry{" + tex(c.title) + "}";
+        if (pair(c) == 0)
+            plot += entry;
+        else // one legend for all axes
+            plots[0] << QString("\\addlegendimage{%1}").arg(options) + entry;
+        plots[pair(c)] << plot;
         ++n;
     }
-    if (plots.isEmpty())
-        return fail(QObject::tr("The layer has no curves to export."));
 
     QStringList ax;
     // no width= / height=: a standalone figure takes the size pgfplots gives it, and whoever uses the
@@ -184,25 +227,40 @@ bool write(Graph *g, const QString &texPath, QString *err)
     const QString title = plot->title().text();
     if (!title.isEmpty())
         ax << "title={" + tex(title) + "}";
-    const QString xl = g->axisTitle(QwtPlot::xBottom), yl = g->axisTitle(QwtPlot::yLeft);
-    if (!xl.isEmpty())
-        ax << "xlabel={" + tex(xl) + "}";
-    if (!yl.isEmpty())
-        ax << "ylabel={" + tex(yl) + "}";
-    auto scale = [&](int axis, const char *nm) {
-        if (const QwtScaleDiv *d = &plot->axisScaleDiv(axis)) {
-            const double lo = d->lowerBound(), hi = d->upperBound();
-            ax << QString("%1min=%2").arg(nm, QString::number(qMin(lo, hi), 'g', 12));
-            ax << QString("%1max=%2").arg(nm, QString::number(qMax(lo, hi), 'g', 12));
-            if (lo > hi)
-                ax << QString("%1 dir=reverse").arg(nm);
-        }
+    auto scale = [&](QStringList &ax, int axis, const char *nm) {
+        const QString label = g->axisTitle(axis);
+        if (!label.trimmed().isEmpty())
+            ax << QString("%1label={%2}").arg(nm, tex(label));
+        const QwtScaleDiv d = plot->axisScaleDiv(axis);
+        const double lo = d.lowerBound(), hi = d.upperBound();
+        ax << QString("%1min=%2").arg(nm, QString::number(qMin(lo, hi), 'g', 12));
+        ax << QString("%1max=%2").arg(nm, QString::number(qMax(lo, hi), 'g', 12));
+        if (lo > hi)
+            ax << QString("%1 dir=reverse").arg(nm);
         if (QwtScaleEngine *e = plot->axisScaleEngine(axis))
             if (isLogEngine(e))
                 ax << QString("%1mode=log").arg(nm);
+        const ExportTicks ticks = exportTicks(g, axis); // dates, names of months, texts
+        if (!ticks.values.isEmpty()) {
+            QStringList values, labels;
+            for (double v : ticks.values)
+                values << QString::number(v, 'g', 15);
+            for (const QString &t : ticks.labels)
+                labels << "{" + tex(t) + "}";
+            ax << QString("%1tick={%2}").arg(nm, values.join(",")) << QString("%1ticklabels={%2}").arg(nm, labels.join(","));
+        }
     };
-    scale(QwtPlot::xBottom, "x");
-    scale(QwtPlot::yLeft, "y");
+    scale(ax, QwtPlot::xBottom, "x");
+    scale(ax, QwtPlot::yLeft, "y");
+    bool top = false, right = false;
+    for (const ExportCurve &c : curves) {
+        top = top || c.top;
+        right = right || c.right;
+    }
+    if (right)
+        ax << "axis y line*=left";
+    if (top)
+        ax << "axis x line*=bottom";
 
     // grid as set in SciDAVis: major / minor lines per axis with their pens
     if (Grid *grid = plot->grid()) {
@@ -243,9 +301,25 @@ bool write(Graph *g, const QString &texPath, QString *err)
       << tables.join('\n') << "\n"
       << "\\begin{tikzpicture}\n"
       << "\\begin{axis}[\n  " << ax.join(",\n  ") << "\n]\n"
-      << plots.join('\n') << "\n"
-      << "\\end{axis}\n\\end{tikzpicture}\n"
+      << plots.value(0).join('\n') << "\n"
+      << "\\end{axis}\n";
+    for (int p = 1; p <= 3; p++) {
+        if (!plots.contains(p))
+            continue;
+        const bool t = p & 1, r = p & 2;
+        QStringList second;
+        scale(second, t ? QwtPlot::xTop : QwtPlot::xBottom, "x");
+        scale(second, r ? QwtPlot::yRight : QwtPlot::yLeft, "y");
+        second << (t ? "axis x line*=top" : "axis x line=none") << (r ? "axis y line*=right" : "axis y line=none");
+        o << "\\begin{axis}[\n  " << second.join(",\n  ") << "\n]\n" << plots.value(p).join('\n') << "\n\\end{axis}\n";
+    }
+    o << "\\end{tikzpicture}\n"
       << "\\end{document}\n";
+    o.flush();
+    if (f.error() != QFileDevice::NoError)
+        return fail(f.errorString());
+    if (err && !skipped.isEmpty())
+        *err = QObject::tr("These curves cannot be exported and were left out: %1").arg(skipped.join(", "));
     return true;
 }
 
@@ -253,13 +327,17 @@ void exportDialog(Graph *g, QWidget *parent)
 {
     if (!g)
         return;
-    const QString path = QFileDialog::getSaveFileName(parent, QObject::tr("Export to pgfplots"),
+    QString path = QFileDialog::getSaveFileName(parent, QObject::tr("Export to pgfplots"),
                                                       QString(), "LaTeX (*.tex)");
     if (path.isEmpty())
         return;
+    if (QFileInfo(path).suffix().isEmpty())
+        path += ".tex";
     QString err;
     if (!write(g, path, &err))
         QMessageBox::critical(parent, QObject::tr("Export Error"), err);
+    else if (!err.isEmpty())
+        QMessageBox::information(parent, QObject::tr("Export to pgfplots"), err);
 }
 
 } // namespace PgfplotsExport

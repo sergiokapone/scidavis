@@ -13193,6 +13193,10 @@ Released</source>
         <translation>В слое нет кривых для экспорта.</translation>
     </message>
     <message>
+        <source>These curves cannot be exported and were left out: %1</source>
+        <translation>Эти кривые нельзя экспортировать, они пропущены: %1</translation>
+    </message>
+    <message>
         <location filename="../../libscidavis/src/GnuplotExport.cpp" line="211"/>
         <source>Export to gnuplot</source>
         <translation>Экспорт в gnuplot</translation>

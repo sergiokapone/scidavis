@@ -249,6 +249,7 @@ set( SRCS
   "src/ScriptEdit.cpp"
   "src/CodeEdit.cpp"
   "src/ScriptHighlighter.cpp"
+  "src/CurveExport.cpp"
   "src/GnuplotExport.cpp"
   "src/PgfplotsExport.cpp"
   "src/ImportASCIIDialog.cpp"

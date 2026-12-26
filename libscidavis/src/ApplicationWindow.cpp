@@ -11326,7 +11326,7 @@ Graph *ApplicationWindow::openGraph(ApplicationWindow *app, MultiLayer *plot,
             QStringList fList = s.split("\t");
             if (fList.size() >= 5)
                 for (int i = 0; i < 4; i++) {
-                    QStringList lst = fList[i + 1].split(";", Qt::SkipEmptyParts);
+                    QStringList lst = fList[i + 1].split(";"); // the date of the beginning may be empty
                     if (lst.size() < 2)
                         continue;
                     Graph::AxisType format = static_cast<Graph::AxisType>(lst[0].toInt());
@@ -11340,7 +11340,8 @@ Graph *ApplicationWindow::openGraph(ApplicationWindow *app, MultiLayer *plot,
                     case Graph::AxisType::Time:
                     case Graph::AxisType::Date:
                     case Graph::AxisType::DateTime:
-                        ag->setLabelsDateTimeFormat(i, format, lst[1] + ";" + lst[2]);
+                        if (lst.size() > 2 && !lst[2].isEmpty())
+                            ag->setLabelsDateTimeFormat(i, format, lst.mid(1).join(";"));
                         break;
                     // the table may have been deleted, or it was renamed when the project was appended;
                     // without it the axis has numbers

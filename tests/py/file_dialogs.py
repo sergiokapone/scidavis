@@ -83,6 +83,8 @@ def combo(d, item):
 
 
 def activate(w):
+    if w.folder() is not M.app.activeFolder():               # only its windows can be active
+        M.app.setActiveFolder(w.folder())
     M.app.findChild(W.QMdiArea).setActiveSubWindow(w)
     QtTest.QTest.qWait(20)
 
