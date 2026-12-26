@@ -18,7 +18,7 @@
 - Fixes: Duplicate window and copied layers: a histogram got random bins, the frame of a pie chart and the size of the layers were lost; a pasted text had a random angle; Paste with nothing copied added an empty text; a copied layer does not keep curves of a deleted table.
 - Fixes: The margin of a graph with a border grew each time when the project was opened.
 - Fixes: Renamed or removed tables and columns: legends and 3D plots of other tables with similar names ("T1", "T10") are left alone; a deleted matrix takes all its maps with it.
-- Fixes: Templates: a matrix template keeps coordinates, formula and number format; an empty or cut template file gives a message.
+- Fixes: Templates: the fonts of a graph keep their size; a matrix template keeps coordinates, formula and number format; an empty or cut template file gives a message.
 - Fixes: Find: the program crashed when nothing was found and the current folder had no folders in it; folders beside the current one are not searched.
 - Fixes: Tables: "Clear" of cells that are not one rectangle also cleared cells between them; row numbers, random values and "Normalize" turned empty cells into zeros, "Normalize" wiped out a column without positive numbers; sorting puts empty cells at the end.
 - Fixes: Copy and paste in tables and matrices: an empty first cell shifted the row, a text with spaces was split into columns, a line end after the last row added a row to a matrix; numbers are copied with all their digits.

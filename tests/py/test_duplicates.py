@@ -127,7 +127,7 @@ def tests():
     @case
     def templates():
         w = M.plot(t, ("2", "3"), 2)
-        w.show(); Q.qWait(30)
+        w.resize(640, 520); w.show(); Q.qWait(30)          # not the size of a new window
         l = w.activeLayer()
         l.setTitle("From a template"); l.setXTitle("abscissa"); l.setCanvasColor(QtGui.QColor("#eeffee")); l.setScale(2, 0, 8, 2.0)
         l.replot()
@@ -136,6 +136,7 @@ def tests():
         drive(lambda: call("saveAsTemplate"), choose_files(f))
         check("a template is saved", os.path.exists(f) and "From a template" in open(f, encoding="utf-8").read())
         new = new_windows(lambda: drive(lambda: call("openTemplate"), choose_files(f)), "MultiLayer")
+        Q.qWait(50)
         check("a graph from the template", len(new) == 1, new)
         keep = lambda ls: [x for x in ls if re.match("PlotTitle|Background|XTitle|YTitle|AxesTitleColors|TitleFont|CanvasBackground|scale|grid|Margins|Spacing", x)]
         diff = different(keep(block(w)), keep(block(new[0])))

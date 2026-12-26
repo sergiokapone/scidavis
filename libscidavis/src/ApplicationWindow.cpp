@@ -5386,6 +5386,15 @@ void ApplicationWindow::openTemplate()
 
             f.close();
             if (w) {
+                // the graph gets its size only now, when it is shown: the fonts of the template stay
+                if (auto *ml = qobject_cast<MultiLayer *>(w)) {
+                    for (QWidget *g : ml->graphPtrs())
+                        ((Graph *)g)->setAutoscaleFonts(false);
+                    QTimer::singleShot(0, ml, [this, ml]() {
+                        for (QWidget *g : ml->graphPtrs())
+                            ((Graph *)g)->setAutoscaleFonts(autoScaleFonts);
+                    });
+                }
                 switch (w->status()) {
                 case MyWidget::Maximized:
                     w->setMaximized();
