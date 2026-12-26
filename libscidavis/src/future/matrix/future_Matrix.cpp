@@ -1046,7 +1046,7 @@ void Matrix::addColumns()
     if (!d_view)
         return;
     WAIT_CURSOR;
-    int count = d_view->selectedRowCount(false);
+    int count = d_view->selectedColumnCount(false);
     beginMacro(QObject::tr("%1: add %2 column(s)").arg(name()).arg(count));
     exec(new MatrixInsertColumnsCmd(d_matrix_private, columnCount(), count));
     endMacro();
@@ -1613,6 +1613,12 @@ void Matrix::Private::removeColumns(int first, int count)
     d_column_widths.remove(first, count);
     d_column_count -= count;
     emit d_owner->columnsRemoved(first, count);
+}
+
+void Matrix::Private::showSizes()
+{
+    if (d_owner->d_view)
+        d_owner->d_view->rereadSectionSizes();
 }
 
 void Matrix::Private::insertRows(int before, int count)

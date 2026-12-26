@@ -999,27 +999,14 @@ void Table::insertEmptyRows()
 {
     if (!d_view)
         return;
-    int first = d_view->firstSelectedRow();
-    int last = d_view->lastSelectedRow();
-    int count, current = first;
-
-    if (first < 0)
+    const QList<Interval<int>> rows = d_view->selectedRows().intervals();
+    if (rows.isEmpty())
         return;
 
     WAIT_CURSOR;
     beginMacro(QObject::tr("%1: insert empty rows(s)").arg(name()));
-    while (current <= last) {
-        current = first + 1;
-        while (current <= last && d_view->isRowSelected(current))
-            current++;
-        count = current - first;
-        insertRows(first, count);
-        current += count;
-        last += count;
-        while (current <= last && !d_view->isRowSelected(current))
-            current++;
-        first = current;
-    }
+    for (int k = rows.size() - 1; k >= 0; k--) // from the end: the numbers of the others do not change
+        insertRows(rows.at(k).start(), rows.at(k).size());
     endMacro();
     RESET_CURSOR;
 }
@@ -1031,8 +1018,9 @@ void Table::removeSelectedRows()
 
     WAIT_CURSOR;
     beginMacro(QObject::tr("%1: remove selected rows(s)").arg(name()));
-    foreach (Interval<int> i, d_view->selectedRows().intervals())
-        removeRows(i.start(), i.size());
+    const QList<Interval<int>> rows = d_view->selectedRows().intervals();
+    for (int k = rows.size() - 1; k >= 0; k--) // from the end: the numbers of the others do not change
+        removeRows(rows.at(k).start(), rows.at(k).size());
     endMacro();
     RESET_CURSOR;
 }
@@ -1110,7 +1098,7 @@ bool Table::fillProjectMenu(QMenu *menu)
 {
     menu->setTitle(tr("&Table"));
 
-    QMenu *submenu = new QMenu(tr("S&et Column(s) As"));
+    QMenu *submenu = new QMenu(tr("S&et Column(s) As"), menu);
     submenu->addAction(action_set_as_x);
     submenu->addAction(action_set_as_y);
     submenu->addAction(action_set_as_z);
@@ -1122,7 +1110,7 @@ bool Table::fillProjectMenu(QMenu *menu)
     menu->addMenu(submenu);
     menu->addSeparator();
 
-    submenu = new QMenu(tr("Fi&ll Selection with"));
+    submenu = new QMenu(tr("Fi&ll Selection with"), menu);
     submenu->addAction(action_fill_row_numbers);
     submenu->addAction(action_fill_random);
     menu->addMenu(submenu);
@@ -1770,7 +1758,7 @@ QMenu *Table::createSelectionMenu(QMenu *append_to)
     if (!menu)
         menu = new QMenu();
 
-    QMenu *submenu = new QMenu(tr("Fi&ll Selection with"));
+    QMenu *submenu = new QMenu(tr("Fi&ll Selection with"), menu);
     submenu->addAction(action_fill_row_numbers);
     submenu->addAction(action_fill_random);
     menu->addMenu(submenu);
@@ -1802,7 +1790,7 @@ QMenu *Table::createColumnMenu(QMenu *append_to)
     if (!menu)
         menu = new QMenu();
 
-    QMenu *submenu = new QMenu(tr("S&et Column(s) As"));
+    QMenu *submenu = new QMenu(tr("S&et Column(s) As"), menu);
     submenu->addAction(action_set_as_x);
     submenu->addAction(action_set_as_y);
     submenu->addAction(action_set_as_z);
@@ -1814,7 +1802,7 @@ QMenu *Table::createColumnMenu(QMenu *append_to)
     menu->addMenu(submenu);
     menu->addSeparator();
 
-    submenu = new QMenu(tr("Fi&ll Selection with"));
+    submenu = new QMenu(tr("Fi&ll Selection with"), menu);
     submenu->addAction(action_fill_row_numbers);
     submenu->addAction(action_fill_random);
     menu->addMenu(submenu);
@@ -1878,7 +1866,7 @@ QMenu *Table::createRowMenu(QMenu *append_to)
     menu->addAction(action_clear_rows);
     menu->addAction(action_add_rows);
     menu->addSeparator();
-    QMenu *submenu = new QMenu(tr("Fi&ll Selection with"));
+    QMenu *submenu = new QMenu(tr("Fi&ll Selection with"), menu);
     submenu->addAction(action_fill_row_numbers);
     submenu->addAction(action_fill_random);
     menu->addMenu(submenu);

@@ -283,9 +283,10 @@ void TableView::handleHorizontalSectionResized(int logicalIndex, int, int newSiz
         inside = true;
 
         int cols = d_table->columnCount();
-        for (int i = 0; i < cols; i++)
-            if (isColumnSelected(i, true))
-                d_horizontal_header->resizeSection(i, newSize);
+        if (isColumnSelected(logicalIndex, true)) // the selected ones together, another one alone
+            for (int i = 0; i < cols; i++)
+                if (isColumnSelected(i, true))
+                    d_horizontal_header->resizeSection(i, newSize);
     }
 
     inside = false;
@@ -705,8 +706,14 @@ void TableView::applyDescription()
         // changing the name triggers an update of the UI, which also resets the content of the
         // comment box => need to cache it so name and comment can be changed simultaneously
         QString comment = ui.comment_box->document()->toPlainText();
-        d_table->column(index)->setName(ui.name_edit->text());
-        d_table->column(index)->setComment(comment);
+        const QString name = ui.name_edit->text();
+        Column *col = d_table->column(index);
+        if (name == col->name() && comment == col->comment())
+            return;
+        d_table->beginMacro(tr("%1: change the description of a column").arg(d_table->name()));
+        col->setName(name);
+        col->setComment(comment);
+        d_table->endMacro();
     }
 }
 
@@ -765,7 +772,9 @@ void TableView::applyType()
                 }
                 break;
             case SciDAVis::ColumnMode::Text:
-                converter = new String2DateTimeFilter(format);
+                // months and days have filters of their own, for names and numbers in any form
+                if (new_mode == SciDAVis::ColumnMode::DateTime)
+                    converter = new String2DateTimeFilter(format);
                 break;
             default:
                 break;

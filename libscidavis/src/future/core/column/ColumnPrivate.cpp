@@ -275,7 +275,8 @@ void Column::Private::setColumnMode(SciDAVis::ColumnMode new_mode, AbstractFilte
     case SciDAVis::ColumnMode::DateTime: {
         new_in_filter = new String2DateTimeFilter();
         new_out_filter = new DateTime2StringFilter();
-        d_numeric_datetime_filter.reset(new NumericDateTimeBaseFilter());
+        if (!d_numeric_datetime_filter) // else the date of zero that the numbers were made with
+            d_numeric_datetime_filter.reset(new NumericDateTimeBaseFilter());
         if ((SciDAVis::ColumnMode::DateTime != old_mode) && (SciDAVis::ColumnMode::Month != old_mode)
             && (SciDAVis::ColumnMode::Day != old_mode)) {
             d_data = new QList<QDateTime>();

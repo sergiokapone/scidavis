@@ -593,19 +593,35 @@ public:
 
 	QVector<qreal> column(int col, int first_row, int last_row);
 %MethodCode
-	sipRes = new QVector<qreal>(sipCpp->d_future_matrix->columnCells(a0, a1, a2));
+	if (a0 < 0 || a0 >= sipCpp->numCols() || a1 < 0 || a2 >= sipCpp->numRows() || a2 < a1) {
+		sipIsErr = 1;
+		PyErr_Format(PyExc_ValueError, "Not inside of matrix %s!", sipCpp->objectName().toUtf8().constData());
+	} else
+		sipRes = new QVector<qreal>(sipCpp->d_future_matrix->columnCells(a0, a1, a2));
 %End
 	void setColumn(int col, int first_row, const QVector<qreal> &values);
 %MethodCode
-	sipCpp->d_future_matrix->setColumnCells(a0, a1, a1+a2->size()-1, *a2);
+	if (a0 < 0 || a0 >= sipCpp->numCols() || a1 < 0 || a1 + (int)a2->size() - 1 >= sipCpp->numRows() || a2->isEmpty()) {
+		sipIsErr = 1;
+		PyErr_Format(PyExc_ValueError, "Not inside of matrix %s!", sipCpp->objectName().toUtf8().constData());
+	} else
+		sipCpp->d_future_matrix->setColumnCells(a0, a1, a1+a2->size()-1, *a2);
 %End
 	QVector<qreal> row(int row, int first_column, int last_column);
 %MethodCode
-	sipRes = new QVector<qreal>(sipCpp->d_future_matrix->rowCells(a0, a1, a2));
+	if (a0 < 0 || a0 >= sipCpp->numRows() || a1 < 0 || a2 >= sipCpp->numCols() || a2 < a1) {
+		sipIsErr = 1;
+		PyErr_Format(PyExc_ValueError, "Not inside of matrix %s!", sipCpp->objectName().toUtf8().constData());
+	} else
+		sipRes = new QVector<qreal>(sipCpp->d_future_matrix->rowCells(a0, a1, a2));
 %End
 	void setRow(int row, int first_column, const QVector<qreal> & values);
 %MethodCode
-	sipCpp->d_future_matrix->setRowCells(a0, a1, a1+a2->size()-1, *a2);
+	if (a0 < 0 || a0 >= sipCpp->numRows() || a1 < 0 || a1 + (int)a2->size() - 1 >= sipCpp->numCols() || a2->isEmpty()) {
+		sipIsErr = 1;
+		PyErr_Format(PyExc_ValueError, "Not inside of matrix %s!", sipCpp->objectName().toUtf8().constData());
+	} else
+		sipCpp->d_future_matrix->setRowCells(a0, a1, a1+a2->size()-1, *a2);
 %End
 
     double xStart();

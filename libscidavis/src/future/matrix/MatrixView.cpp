@@ -462,11 +462,15 @@ void MatrixView::applyFormat()
     if (d_matrix) {
         int digits = ui.digits_box->value();
         int format_index = ui.format_box->currentIndex();
-        if (format_index >= 0) {
-            char format = ui.format_box->itemData(format_index).toChar().toLatin1();
-            d_matrix->setNumericFormat(format);
-        }
+        const char format = format_index >= 0
+                ? ui.format_box->itemData(format_index).toChar().toLatin1()
+                : d_matrix->numericFormat();
+        if (format == d_matrix->numericFormat() && digits == d_matrix->displayedDigits())
+            return;
+        d_matrix->beginMacro(tr("%1: set display format").arg(d_matrix->name())); // one step
+        d_matrix->setNumericFormat(format);
         d_matrix->setDisplayedDigits(digits);
+        d_matrix->endMacro();
     }
 }
 
@@ -496,9 +500,10 @@ void MatrixView::handleHorizontalSectionResized(int logicalIndex, int, int newSi
 
     QHeaderView *h_header = d_view_widget->horizontalHeader();
     int cols = d_matrix->columnCount();
-    for (int i = 0; i < cols; i++)
-        if (isColumnSelected(i, true))
-            h_header->resizeSection(i, newSize);
+    if (isColumnSelected(logicalIndex, true)) // the selected ones together, another one alone
+        for (int i = 0; i < cols; i++)
+            if (isColumnSelected(i, true))
+                h_header->resizeSection(i, newSize);
 
     inside = false;
 }
@@ -513,9 +518,10 @@ void MatrixView::handleVerticalSectionResized(int logicalIndex, int, int newSize
 
     QHeaderView *v_header = d_view_widget->verticalHeader();
     int rows = d_matrix->rowCount();
-    for (int i = 0; i < rows; i++)
-        if (isRowSelected(i, true))
-            v_header->resizeSection(i, newSize);
+    if (isRowSelected(logicalIndex, true))
+        for (int i = 0; i < rows; i++)
+            if (isRowSelected(i, true))
+                v_header->resizeSection(i, newSize);
 
     inside = false;
 }

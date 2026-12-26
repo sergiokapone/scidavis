@@ -165,9 +165,9 @@ void Matrix::setText(int row, int col, const QString &new_text)
     if (ok)
         d_future_matrix->setCell(row, col, res);
     else {
-        Script *script = scriptEnv->newScript(new_text, this,
-                                              QString("<%1_%2_%3>").arg(name()).arg(row).arg(col));
-        connect(script, SIGNAL(error(const QString &, const QString &, int)), scriptEnv,
+        std::unique_ptr<Script> script(scriptEnv->newScript(
+                new_text, this, QString("<%1_%2_%3>").arg(name()).arg(row).arg(col)));
+        connect(script.get(), SIGNAL(error(const QString &, const QString &, int)), scriptEnv,
                 SIGNAL(error(const QString &, const QString &, int)));
 
         script->setInt(row + 1, "row");
@@ -176,7 +176,8 @@ void Matrix::setText(int row, int col, const QString &new_text)
         script->setInt(col + 1, "j");
 
         QVariant ret = script->eval();
-        setCell(row, col, ret.toDouble());
+        if (ret.isValid()) // a mistake: the old number stays
+            setCell(row, col, ret.toDouble());
     }
 }
 

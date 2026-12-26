@@ -159,6 +159,9 @@ bool TableModel::setData(const QModelIndex &index, const QVariant &value, int ro
         // remark: the validity of the cell is determined by the input filter
         if (d_formula_mode)
             col_ptr->setFormula(row, value.toString());
+        else if (!col_ptr->isInvalid(row)
+                 && value.toString() == index.data(Qt::EditRole).toString())
+            return true; // only opened: the digits that are not shown stay
         else
             col_ptr->asStringColumn()->setTextAt(row, value.toString());
         return true;

@@ -9969,6 +9969,10 @@ p, li { white-space: pre-wrap; }
 <context>
     <name>MatrixView</name>
     <message>
+        <source>%1: set display format</source>
+        <translation>%1: встановити формат показу</translation>
+    </message>
+    <message>
         <location filename="../../libscidavis/src/future/matrix/MatrixView.cpp" line="162"/>
         <source>Ctrl+A</source>
         <comment>Matrix: select all</comment>
@@ -14126,6 +14130,10 @@ Set its location in Edit &gt; Preferences &gt; General &gt; Application &gt; gnu
 </context>
 <context>
     <name>TableView</name>
+    <message>
+        <source>%1: change the description of a column</source>
+        <translation>%1: змінити опис стовпця</translation>
+    </message>
     <message>
         <location filename="../../libscidavis/src/future/table/TableView.cpp" line="193"/>
         <source>Ctrl+A</source>
