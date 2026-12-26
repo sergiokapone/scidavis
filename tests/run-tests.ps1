@@ -54,7 +54,11 @@ try {
         $lines = Get-Content $out
         $bad = $lines | Where-Object { $_ -like 'FAIL *' }
         Write-Host ("{0}: {1}" -f $f.Name, ($lines | Select-Object -Last 1))
-        $bad | ForEach-Object { Write-Host "  $_" }
+        $show = $false # with the lines after it: the end of a traceback says what happened
+        foreach ($l in $lines) {
+            if ($l -match '^(PASS|FAIL|SUMMARY) ') { $show = $l -like 'FAIL *' }
+            if ($show) { Write-Host "  $l" }
+        }
         $total += ($lines | Where-Object { $_ -like 'PASS *' -or $_ -like 'FAIL *' }).Count
         $failed += @($bad).Count
     }

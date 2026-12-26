@@ -13193,6 +13193,10 @@ Released</source>
         <translation>В слое нет кривых для экспорта.</translation>
     </message>
     <message>
+        <source>The end of the file &lt;b&gt;%1&lt;/b&gt; is missing. Only the part that is complete was opened.</source>
+        <translation>Конец файла &lt;b&gt;%1&lt;/b&gt; отсутствует. Открыта только та часть, что цела.</translation>
+    </message>
+    <message>
         <source>These curves cannot be exported and were left out: %1</source>
         <translation>Эти кривые нельзя экспортировать, они пропущены: %1</translation>
     </message>

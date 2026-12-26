@@ -4137,6 +4137,58 @@ QFile *ApplicationWindow::openCompressedFile(const QString &fn)
     return file;
 }
 
+static void warnDamaged(QWidget *parent, const QString &fn)
+{
+    QMessageBox::warning(parent, QObject::tr("File opening error"),
+                         QObject::tr("The end of the file <b>%1</b> is missing. Only the part that is complete was opened.").arg(fn));
+}
+
+// A file that was cut (a full disk, no power): only what is complete is read, or the reading does not end.
+// Returns true when something was left out.
+static bool dropUnfinished(unique_ptr<QFile> &file)
+{
+    file->seek(qMax<qint64>(0, file->size() - 32));
+    const bool whole = file->readAll().trimmed().endsWith("</log>");
+    file->seek(0);
+    if (whole)
+        return false;
+
+    static const QList<QByteArray> parts = { "table", "matrix", "note", "TableStatistics", "multiLayer", "SurfacePlot", "log" };
+    qint64 good = 0; // the end of the last complete line outside of a part
+    QByteArray closing;
+    while (!file->atEnd()) {
+        QByteArray line = file->readLine();
+        const bool ended = line.endsWith('\n');
+        line = line.trimmed();
+        if (closing.isEmpty()) {
+            for (const QByteArray &p : parts)
+                if (line == "<" + p + ">" || (p == "TableStatistics" && line.startsWith("<TableStatistics>")))
+                    closing = "</" + p + ">";
+            if (closing.isEmpty() && ended)
+                good = file->pos();
+        } else if (line == closing) {
+            closing.clear();
+            good = file->pos();
+        }
+    }
+    file->seek(0);
+    if (good == file->size())
+        return false; // files of old versions end in other ways
+
+    unique_ptr<QTemporaryFile> part(new QTemporaryFile);
+    if (!part->open())
+        return false;
+    while (file->pos() < good) {
+        const QByteArray block = file->read(qMin<qint64>(1 << 20, good - file->pos()));
+        if (block.isEmpty())
+            break;
+        part->write(block);
+    }
+    part->seek(0);
+    file = std::move(part);
+    return true;
+}
+
 bool ApplicationWindow::loadProject(const QString &fn)
 {
     unique_ptr<QFile> file;
@@ -4153,6 +4205,7 @@ bool ApplicationWindow::loadProject(const QString &fn)
         }
     }
 
+    const bool damaged = dropUnfinished(file);
     QTextStream t(file.get());
     t.setEncoding(QStringConverter::Utf8);
     QString s;
@@ -4186,6 +4239,8 @@ bool ApplicationWindow::loadProject(const QString &fn)
     }
 
     QStringList vl = list[1].split(".", Qt::SkipEmptyParts);
+    while (vl.size() < 3)
+        vl << "0";
     if (fn.endsWith(".qti", Qt::CaseInsensitive) || fn.endsWith(".qti.gz", Qt::CaseInsensitive)
         || fn.endsWith(".qti~", Qt::CaseInsensitive)
         || fn.endsWith(".qti.gz~", Qt::CaseInsensitive)) {
@@ -4211,7 +4266,7 @@ bool ApplicationWindow::loadProject(const QString &fn)
 
     s = t.readLine();
     list = s.split("\t", Qt::SkipEmptyParts);
-    if (list[0] == "<scripting-lang>") {
+    if (list.size() > 1 && list[0] == "<scripting-lang>") {
         if (!setScriptingLang(list[1], true))
             QMessageBox::warning(
                     this, tr("File opening error"),
@@ -4225,7 +4280,7 @@ bool ApplicationWindow::loadProject(const QString &fn)
         s = t.readLine();
         list = s.split("\t", Qt::SkipEmptyParts);
     }
-    int aux = 0, widgets = list[1].toInt();
+    int aux = 0, widgets = list.value(1).toInt();
 
     QString titleBase = tr("Window") + ": ";
     QString title = titleBase + "1/" + QString::number(widgets) + "  ";
@@ -4331,6 +4386,7 @@ bool ApplicationWindow::loadProject(const QString &fn)
 
     // process the rest
     t.seek(0);
+    current_folder = projectFolder(); // a file that was cut inside a folder does not close it
 
     MultiLayer *plot = 0;
     while (!t.atEnd() && !progress.wasCanceled()) {
@@ -4447,6 +4503,8 @@ bool ApplicationWindow::loadProject(const QString &fn)
     recentProjects.push_front(fn);
     updateRecentProjectsList();
 
+    if (damaged)
+        warnDamaged(this, fn);
     return true;
 }
 
@@ -6308,7 +6366,8 @@ void ApplicationWindow::restoreWindowGeometry(ApplicationWindow *app, MyWidget *
         app->setListView(caption, tr("Maximized"));
     } else {
         QStringList lst = s.split("\t");
-        w->setGeometry(lst[1].toInt(), lst[2].toInt(), lst[3].toInt(), lst[4].toInt());
+        if (lst.count() > 4)
+            w->setGeometry(lst[1].toInt(), lst[2].toInt(), lst[3].toInt(), lst[4].toInt());
         w->setStatus(MyWidget::Normal);
 
         if (lst.count() > 5) {
@@ -8982,10 +9041,12 @@ void ApplicationWindow::dropEvent(QDropEvent *e)
         foreach (QUrl url, urls) {
             QString fileName = url.toLocalFile();
             QFileInfo fileInfo(fileName);
-            QString ext = fileInfo.completeSuffix().toLower();
+            QString ext = fileInfo.suffix().toLower(); // "run.1.csv" is a csv
+            if (ext == "gz" || ext == "gz~")
+                ext = QFileInfo(fileInfo.completeBaseName()).suffix().toLower() + "." + ext;
 
             if (ext == "sciprj" || ext == "sciprj~" || ext == "sciprj.gz" || ext == "sciprj.gz~"
-                || ext == "opj" || ext == "qti" || ext == "qti.gz" || ext == "ogm" || ext == "ogw"
+                || ext == "opj" || ext == "qti" || ext == "qti~" || ext == "qti.gz" || ext == "qti.gz~" || ext == "ogm" || ext == "ogw"
                 || ext == "ogg" || ext == "org") {
                 if (isCurrentFile(fileName))
                     continue; // it is here: not a second window with the same file
@@ -14152,14 +14213,16 @@ void ApplicationWindow::appendProject(const QString &fn)
     if (fn.isEmpty())
         return;
 
-    QFile *file;
+    unique_ptr<QFile> file;
 
     QFileInfo fi(fn);
     workingDir = fi.absolutePath();
 
-    if (fn.contains(".sciprj") || fn.contains(".qti") || fn.contains(".opj", Qt::CaseInsensitive)
-        || fn.contains(".ogm", Qt::CaseInsensitive) || fn.contains(".ogw", Qt::CaseInsensitive)
-        || fn.contains(".ogg", Qt::CaseInsensitive) || fn.contains(".org", Qt::CaseInsensitive)) {
+    // by the end of the name: a folder can be called "data.org"
+    static const QRegularExpression ownFile("\\.(sciprj|qti)(\\.gz)?~?$", QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression originFile("\\.(opj|ogm|ogw|ogg|org)$", QRegularExpression::CaseInsensitiveOption);
+    const bool origin = originFile.match(fn).hasMatch();
+    if (origin || ownFile.match(fn).hasMatch()) {
         QFileInfo f(fn);
         if (!f.exists()) {
             QMessageBox::critical(this, tr("File opening error"),
@@ -14174,12 +14237,26 @@ void ApplicationWindow::appendProject(const QString &fn)
     }
 
     if (fn.endsWith(".gz", Qt::CaseInsensitive) || fn.endsWith(".gz~", Qt::CaseInsensitive)) {
-        file = openCompressedFile(fn);
+        file.reset(openCompressedFile(fn));
         if (!file)
             return;
     } else {
-        file = new QFile(fn);
-        file->open(QIODevice::ReadOnly);
+        file.reset(new QFile(fn));
+        if (!file->open(QIODevice::ReadOnly)) {
+            QMessageBox::critical(this, tr("File opening error"), file->errorString());
+            return;
+        }
+    }
+    bool damaged = false;
+    if (!origin) { // before anything is changed
+        const QList<QByteArray> head = file->readLine().simplified().split(' ');
+        if (head.size() < 2 || (head[0] != "SciDAVis" && head[0] != "QtiPlot")) {
+            QMessageBox::critical(this, tr("File opening error"),
+                                  tr("The file <b>%1</b> is not a valid project file.").arg(fn));
+            return;
+        }
+        file->seek(0);
+        damaged = dropUnfinished(file);
     }
 
     recentProjects.removeAll(fn);
@@ -14205,10 +14282,9 @@ void ApplicationWindow::appendProject(const QString &fn)
     current_folder = &current_folder->addChild<Folder>(baseName);
     FolderListItem *fli = new FolderListItem(item, current_folder);
     current_folder->setFolderListItem(fli);
+    Folder *const appended = current_folder;
 
-    if (fn.contains(".opj", Qt::CaseInsensitive) || fn.contains(".ogm", Qt::CaseInsensitive)
-        || fn.contains(".ogw", Qt::CaseInsensitive) || fn.contains(".ogg", Qt::CaseInsensitive)
-        || fn.contains(".org", Qt::CaseInsensitive))
+    if (origin)
 #ifdef ORIGIN_IMPORT
     {
         auto codec = getSettings().value("/General/Dialogs/LastUsedOriginLocale", "").toString();
@@ -14225,13 +14301,15 @@ void ApplicationWindow::appendProject(const QString &fn)
     }
 #endif
     else {
-        QTextStream t(file);
+        QTextStream t(file.get());
         t.setEncoding(QStringConverter::Utf8);
 
         QString s = t.readLine();
         lst = s.split(QRegularExpression("\\s"), Qt::SkipEmptyParts);
         QString version = lst[1];
         lst = version.split(".", Qt::SkipEmptyParts);
+        while (lst.size() < 3)
+            lst << "0";
         if (fn.endsWith(".qti", Qt::CaseInsensitive) || fn.endsWith(".qti.gz", Qt::CaseInsensitive))
             d_file_version = 100 * (lst[0]).toInt() + 10 * (lst[1]).toInt() + (lst[2]).toInt();
         else
@@ -14309,6 +14387,7 @@ void ApplicationWindow::appendProject(const QString &fn)
 
         // process the rest
         t.seek(0);
+        current_folder = appended;
 
         MultiLayer *plot = 0;
         while (!t.atEnd()) {
@@ -14375,8 +14454,6 @@ void ApplicationWindow::appendProject(const QString &fn)
                     current_folder = parent;
             }
         }
-        file->close();
-        delete file;
     }
 
     folders.blockSignals(false);
@@ -14385,6 +14462,8 @@ void ApplicationWindow::appendProject(const QString &fn)
     blockSignals(false);
     renamedTables = QStringList();
     QApplication::restoreOverrideCursor();
+    if (damaged)
+        warnDamaged(this, fn);
 }
 
 void ApplicationWindow::rawSaveFolder(Folder *folder, QIODevice *device)
@@ -14819,7 +14898,7 @@ void ApplicationWindow::hideAllFolderWindows()
 
 void ApplicationWindow::projectProperties()
 {
-    QString s = QString(current_folder->name()) + "\n\n";
+    QString s = QString(projectFolder()->name()) + "\n\n";
     s += "\n\n\n";
     s += tr("Type") + ": " + tr("Project") + "\n\n";
     if (projectname != "untitled") {
@@ -14831,7 +14910,15 @@ void ApplicationWindow::projectProperties()
 
     s += tr("Contents") + ": " + QString::number(windowsList().count()) + " " + tr("windows");
 
-    s += ", " + QString::number(current_folder->subfolders().count()) + " " + tr("folders")
+    // all of them, as the windows
+    std::function<int(Folder *)> below = [&below](Folder *f) {
+        int n = 0;
+        for (QObject *child : f->children())
+            if (auto *sub = qobject_cast<Folder *>(child))
+                n += 1 + below(sub);
+        return n;
+    };
+    s += ", " + QString::number(below(projectFolder())) + " " + tr("folders")
             + "\n\n";
     s += "\n\n\n";
 
@@ -14840,11 +14927,12 @@ void ApplicationWindow::projectProperties()
         s += tr("Created") + ": " + QLocale(appLanguage).toString(fi.birthTime()) + "\n\n";
         s += tr("Modified") + ": " + QLocale(appLanguage).toString(fi.lastModified()) + "\n\n";
     } else
-        s += tr("Created") + ": " + current_folder->birthDate() + "\n\n";
+        s += tr("Created") + ": " + projectFolder()->birthDate() + "\n\n";
 
     QMessageBox *mbox = new QMessageBox(tr("Properties"), s, QMessageBox::NoIcon, QMessageBox::Ok,
                                         QMessageBox::NoButton, QMessageBox::NoButton, this);
 
+    mbox->setAttribute(Qt::WA_DeleteOnClose);
     mbox->setIconPixmap(QPixmap(":/appicon"));
     mbox->show();
 }
@@ -14871,6 +14959,7 @@ void ApplicationWindow::folderProperties(Folder *f)
     QMessageBox *mbox = new QMessageBox(tr("Properties"), s, QMessageBox::NoIcon, QMessageBox::Ok,
                                         QMessageBox::NoButton, QMessageBox::NoButton, this);
 
+    mbox->setAttribute(Qt::WA_DeleteOnClose);
     mbox->setIconPixmap(QPixmap(":/folder_open.xpm"));
     mbox->show();
 }
@@ -15802,6 +15891,8 @@ void ApplicationWindow::cascade()
     int y = 0;
 
     foreach (QWidget *w, windows) {
+        if (w->isHidden()) // of another folder, or hidden by the user
+            continue;
         w->activateWindow();
         w->showNormal();
         ((MyWidget *)w)->setStatus(MyWidget::Normal);

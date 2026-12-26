@@ -13183,6 +13183,10 @@ Released</source>
         <translation>У шарі немає кривих для експорту.</translation>
     </message>
     <message>
+        <source>The end of the file &lt;b&gt;%1&lt;/b&gt; is missing. Only the part that is complete was opened.</source>
+        <translation>Кінця файлу &lt;b&gt;%1&lt;/b&gt; бракує. Відкрито лише ту частину, що є повною.</translation>
+    </message>
+    <message>
         <source>These curves cannot be exported and were left out: %1</source>
         <translation>Ці криві не можна експортувати, їх пропущено: %1</translation>
     </message>
