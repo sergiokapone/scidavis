@@ -71,6 +71,7 @@ class MultiLayer : public MyWidget
 public:
     MultiLayer(const QString &label, QWidget *parent = 0, const QString name = QString(),
                Qt::WindowFlags f = Qt::Widget);
+    ~MultiLayer() override;
     QWidgetList graphPtrs() { return graphsList; };
     Graph *layer(int num);
     QWidgetList layerWidgets() const { return graphsList; }

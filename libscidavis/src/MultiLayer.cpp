@@ -1052,6 +1052,12 @@ void MultiLayer::addTextLayer(const QPoint &pos)
     emit modifiedPlot();
 }
 
+MultiLayer::~MultiLayer()
+{
+    if (addTextOn) // the graph was closed before the place of the text was chosen
+        QApplication::restoreOverrideCursor();
+}
+
 bool MultiLayer::eventFilter(QObject *object, QEvent *e)
 {
     if (e->type() == QEvent::MouseButtonPress && object == (QObject *)canvas) {
@@ -1068,6 +1074,9 @@ bool MultiLayer::eventFilter(QObject *object, QEvent *e)
 
 void MultiLayer::keyPressEvent(QKeyEvent *e)
 {
+    if (graphsList.isEmpty() && (e->key() == Qt::Key_F12 || e->key() == Qt::Key_F10))
+        return;
+
     if (e->key() == Qt::Key_F12) {
         if (d_layers_selector)
             delete d_layers_selector;
@@ -1107,8 +1116,11 @@ void MultiLayer::wheelEvent(QWheelEvent *e)
     QSize intSize;
     Graph *resize_graph = 0;
     // Get the position of the mouse
-    int xMouse = e->position().x();
-    int yMouse = e->position().y();
+    const QPointF mouse = canvas->mapFrom(this, e->position()); // below the buttons of the layers
+    int xMouse = mouse.x();
+    int yMouse = mouse.y();
+    // with Alt pressed Qt gives the turn of the wheel as a horizontal one
+    const int turn = e->angleDelta().y() ? e->angleDelta().y() : e->angleDelta().x();
     for (int i = 0; i < (int)graphsList.count(); i++) {
         Graph *gr = (Graph *)graphsList.at(i);
         intSize = gr->plotWidget()->size();
@@ -1126,31 +1138,32 @@ void MultiLayer::wheelEvent(QWheelEvent *e)
         intSize = resize_graph->plotWidget()->size();
         // If Alt is pressed then change the width
         if (e->modifiers() == Qt::AltModifier) {
-            if (e->angleDelta().y() > 0) {
+            if (turn > 0) {
                 intSize.rwidth() += 5;
-            } else if (e->angleDelta().y() < 0) {
+            } else if (turn < 0) {
                 intSize.rwidth() -= 5;
             }
         }
         // If Ctrl is pressed then changed the height
         else if (e->modifiers() == Qt::ControlModifier) {
-            if (e->angleDelta().y() > 0) {
+            if (turn > 0) {
                 intSize.rheight() += 5;
-            } else if (e->angleDelta().y() < 0) {
+            } else if (turn < 0) {
                 intSize.rheight() -= 5;
             }
         }
         // If Shift is pressed then resize
         else if (e->modifiers() == Qt::ShiftModifier) {
-            if (e->angleDelta().y() > 0) {
+            if (turn > 0) {
                 intSize.rwidth() += 5;
                 intSize.rheight() += 5;
-            } else if (e->angleDelta().y() < 0) {
+            } else if (turn < 0) {
                 intSize.rwidth() -= 5;
                 intSize.rheight() -= 5;
             }
         }
 
+        intSize = intSize.expandedTo(QSize(20, 20));
         aux = resize_graph->pos();
         resize_graph->setGeometry(QRect(QPoint(aux.x(), aux.y()), intSize));
         resize_graph->plotWidget()->resize(intSize);

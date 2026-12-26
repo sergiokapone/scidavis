@@ -9,6 +9,7 @@
 - Figure style: a style "Default, as in a new graph", which brings back the look set in Preferences > 2D Plots.
 - Fixes: A figure style painted error bars in a colour of their own; they take the colour of their curve now.
 - New error bars start at the edge of the symbol and are not drawn over it ("Through Symbol" is off); in saved projects nothing changes.
+- Fixes: Layers: Alt+wheel did not change the width, the wheel took a layer beside the mouse; F10 and F12 in a graph without layers could crash the program; the cursor stayed changed when a graph was closed before the place of a new text was chosen.
 - Fixes: The program crashed when a column became one of months or days, also when it was saved; an empty number became "December" or "Sunday".
 - Fixes: Export of a table to TeX: %, &, _ and # are written so that TeX accepts them, ".tex" is not added twice, the program asks before it replaces a file.
 - Fixes: Fit dialog: the program hung when a formula used a function of the user; limits and first guesses that are expressions (2*pi) or misprints were silently taken as 0; removing one function removed the parameters of others; a crash after a fit with too few points.
