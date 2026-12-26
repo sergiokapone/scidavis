@@ -408,7 +408,7 @@ int Plot::closestCurve(int xpos, int ypos, int &dist, int &point)
     for (QMap<int, QwtPlotItem *>::iterator iter = d_curves.begin(); iter != d_curves.end();
          ++iter) {
         QwtPlotItem *item = (QwtPlotItem *)iter.value();
-        if (!item)
+        if (!item || !item->isVisible()) // the mouse must not find what is not seen
             continue;
 
         if (item->rtti() != QwtPlotItem::Rtti_PlotSpectrogram) {

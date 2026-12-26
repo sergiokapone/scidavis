@@ -3233,7 +3233,7 @@ MyWidget *ApplicationWindow::window(const QString &name)
         if (widget && widget->name() == name)
             return widget;
     }
-    return widget;
+    return nullptr; // it was the last window: a menu opened a wrong one
 }
 
 Table *ApplicationWindow::table(const QString &name)
@@ -9266,12 +9266,12 @@ QStringList ApplicationWindow::dependingPlots(const QString &name)
             foreach (QWidget *widget, lst) {
                 Graph *g = (Graph *)widget;
                 onPlot = g->curvesList();
-                onPlot = onPlot.filter(QRegularExpression("^" + name + "_.*"));
-                if (onPlot.count() > 0 && !plots.contains(w->name()))
-                    plots << w->name();
+                for (const QString &curve : onPlot)
+                    if (tableNameOf(curve) == name && !plots.contains(w->name()))
+                        plots << w->name();
             }
         } else if (w->inherits("Graph3D")) {
-            if ((((Graph3D *)w)->formula()).contains(name, Qt::CaseSensitive)
+            if (((Graph3D *)w)->getTable() && ((Graph3D *)w)->getTable()->name() == name
                 && !plots.contains(w->name()))
                 plots << w->name();
         }
@@ -9289,7 +9289,7 @@ QStringList ApplicationWindow::multilayerDependencies(MyWidget *w)
         QStringList onPlot = ag->curvesList();
         for (int j = 0; j < onPlot.count(); j++) {
             const QString name = tableNameOf(onPlot[j]);
-            if (!tables.contains(name))
+            if (!tables.contains(name) && window(name)) // a function depends on no table
                 tables << name;
         }
     }
@@ -9305,9 +9305,10 @@ void ApplicationWindow::showGraphContextMenu()
     if (w->inherits("MultiLayer")) {
         MultiLayer *plot = (MultiLayer *)w;
         QMenu cm(this);
-        QMenu *calcul = cm.addMenu(tr("Anal&yze"));
-
         Graph *ag = (Graph *)plot->activeGraph();
+        if (!ag)
+            return;
+        QMenu *calcul = ag->isPiePlot() ? nullptr : cm.addMenu(tr("Anal&yze"));
         if (ag->isPiePlot())
             cm.addAction(tr("Re&move Pie Curve"), ag, SLOT(removePie()));
         else {
@@ -15184,16 +15185,15 @@ void ApplicationWindow::addListViewItem(MyWidget *w)
     styleWindowListItem(it, w->status() == MyWidget::Hidden);
 }
 
-void ApplicationWindow::windowProperties()
+void ApplicationWindow::windowProperties(MyWidget *w)
 {
-    auto *it = dynamic_cast<WindowListItem *>(lv.currentItem());
-    MyWidget *w = it ? it->window() : nullptr;
     if (!w)
         return;
 
     QMessageBox *mbox =
             new QMessageBox(tr("Properties"), QString(), QMessageBox::NoIcon, QMessageBox::Ok,
                             QMessageBox::NoButton, QMessageBox::NoButton, this);
+    mbox->setAttribute(Qt::WA_DeleteOnClose);
 
     QString s = QString(w->name()) + "\n\n";
     s += "\n\n\n";
@@ -15216,9 +15216,11 @@ void ApplicationWindow::windowProperties()
         mbox->setIconPixmap(QPixmap(":/trajectory.xpm"));
         s += tr("Type") + ": " + tr("3D Graph") + "\n\n";
     }
-    s += tr("Path") + ": " + current_folder->path() + "\n\n";
+    s += tr("Path") + ": " + (w->folder() ? w->folder() : current_folder)->path() + "\n\n";
     s += tr("Created") + ": " + w->birthDate() + "\n\n";
-    s += tr("Status") + ": " + it->text(2) + "\n\n";
+    const QString status = hidden(w) ? tr("Hidden") : w->status() == MyWidget::Minimized ? tr("Minimized")
+            : w->status() == MyWidget::Maximized ? tr("Maximized") : tr("Normal");
+    s += tr("Status") + ": " + status + "\n\n";
     mbox->setText(s);
     mbox->show();
 }
@@ -15889,7 +15891,7 @@ QMenu *ApplicationWindow::showWindowMenuImpl(MyWidget *widget)
     makeActive(widget); // FIXME not user-friendly, but can't be simply removed
 
     QMenu *cm = new QMenu(this);
-    QMenu *depend_menu = new QMenu(this);
+    QMenu *depend_menu = new QMenu(cm);
 
     if (widget->inherits("Table"))
         cm->addAction(actionShowExportASCIIDialog);
@@ -15911,7 +15913,9 @@ QMenu *ApplicationWindow::showWindowMenuImpl(MyWidget *widget)
         cm->addAction(actionResizeWindow);
     }
     cm->addSeparator();
-    cm->addAction(tr("&Properties..."), this, SLOT(windowProperties()));
+    // of this window, not of the line that is chosen in the explorer
+    cm->addAction(tr("&Properties..."), this,
+                  [this, w = QPointer<MyWidget>(widget)]() { windowProperties(w); });
 
     int n;
     if (widget->inherits("Table")) {
@@ -15953,13 +15957,9 @@ QMenu *ApplicationWindow::showWindowMenuImpl(MyWidget *widget)
         QString formula = sp->formula();
         if (!formula.isEmpty()) {
             cm->addSeparator();
-            if (formula.contains("_")) {
-                depend_menu->addAction(tableNameOf(formula.section('(', 0, 0)), this, SLOT(setActiveWindowFromAction()));
-
-                depend_menu->setTitle(tr("D&epends on"));
-                cm->addMenu(depend_menu);
-            } else if (m) {
-                depend_menu->addAction(m->name(), this, SLOT(setActiveWindowFromAction()));
+            MyWidget *source = m ? static_cast<MyWidget *>(m) : sp->getTable();
+            if (source) {
+                depend_menu->addAction(source->name(), this, SLOT(setActiveWindowFromAction()));
                 depend_menu->setTitle(tr("D&epends on"));
                 cm->addMenu(depend_menu);
             }

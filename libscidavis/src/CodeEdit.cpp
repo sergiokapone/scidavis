@@ -398,6 +398,8 @@ void CodeEdit::insertPlainText(const QString &s)
 // ---- running -----------------------------------------------------------------------------------------
 void CodeEdit::execute()
 {
+    if (d_kind == Markdown) // a text, not code: the menu of the program has the keys too
+        return;
     int a, b;
     selectedLines(&a, &b);
     runLines(a, b);
@@ -517,6 +519,8 @@ void CodeEdit::consoleFinished(int id, bool ok)
 
 void CodeEdit::executeCell()
 {
+    if (d_kind == Markdown) // a text, not code: the menu of the program has the keys too
+        return;
     int l, i;
     getCursorPosition(&l, &i);
     int first, last;
@@ -530,6 +534,8 @@ void CodeEdit::executeCell()
 
 void CodeEdit::executeCellAndAdvance()
 {
+    if (d_kind == Markdown) // a text, not code: the menu of the program has the keys too
+        return;
     int l, i;
     getCursorPosition(&l, &i);
     int first, last, next;
@@ -567,6 +573,8 @@ void CodeEdit::sendToIPython()
 
 bool CodeEdit::executeAll()
 {
+    if (d_kind == Markdown) // a text, not code: the menu of the program has the keys too
+        return true;
     if (d_in_console) {
         int last = lines() - 1;
         while (last > 0 && (text(last).trimmed().isEmpty() || text(last).startsWith("#>")))
@@ -591,6 +599,8 @@ bool CodeEdit::executeAll()
 
 void CodeEdit::evaluate()
 {
+    if (d_kind == Markdown) // a text, not code: the menu of the program has the keys too
+        return;
     int first, last;
     selectedLines(&first, &last);
     if (d_in_console) { // the value of the last line is shown there anyway
@@ -761,6 +771,9 @@ void CodeEdit::keyPressEvent(QKeyEvent *e)
             return;
         }
     }
+    if (d_kind == Markdown && (e->key() == Qt::Key_J || e->key() == Qt::Key_Slash)
+        && (m == Qt::ControlModifier || m == (Qt::ControlModifier | Qt::ShiftModifier)))
+        return; // keys of code: here Ctrl+J would be typed as a line break
     if (e->key() == Qt::Key_Up && m == Qt::AltModifier) {
         moveLinesUp();
         return;

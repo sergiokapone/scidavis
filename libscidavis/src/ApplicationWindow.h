@@ -721,7 +721,7 @@ public slots:
     {
         auto m = showCurveContextMenuImpl(curveKey);
         if (m)
-            m->exec(QCursor::pos());
+            m->exec(QCursor::pos()), m->deleteLater();
     }
     void showCurvePlotDialog();
     void showCurveWorksheet();
@@ -744,7 +744,7 @@ public slots:
     {
         auto m = showMarkerPopupMenuImpl();
         if (m)
-            m->exec(QCursor::pos());
+            m->exec(QCursor::pos()), m->deleteLater();
     }
     void showPlotWizard();
     void showFitPolynomDialog();
@@ -936,7 +936,7 @@ public slots:
     void folderProperties(Folder *f);
 
     //!  pops up information about the selected window item
-    void windowProperties();
+    void windowProperties(MyWidget *w);
 
     //!  pops up information about the current project
     void projectProperties();
@@ -1182,7 +1182,12 @@ public:
 protected:
     //! Show a context menu for the widget
     QMenu *showWindowMenuImpl(MyWidget *widget);
-    void showWindowMenu(MyWidget *widget) { showWindowMenuImpl(widget)->exec(QCursor::pos()); }
+    void showWindowMenu(MyWidget *widget)
+    {
+        QMenu *m = showWindowMenuImpl(widget);
+        m->exec(QCursor::pos());
+        m->deleteLater(); // it stayed in memory till the end of the program
+    }
 
 private:
     bool m_batch;

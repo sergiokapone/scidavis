@@ -4673,6 +4673,8 @@ void Graph::copy(ApplicationWindow *parent, Graph *g)
             insertTextMarker(mrk);
     }
 
+    selectedMarker = -1; // insertTextMarker() selects, but nothing was selected by the user in the copy
+
     QVector<int> l = g->lineMarkerKeys();
     for (i = 0; i < (int)l.size(); i++) {
         ArrowMarker *lmrk = (ArrowMarker *)g->arrow(l[i]);
