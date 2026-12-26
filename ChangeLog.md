@@ -9,6 +9,13 @@
 - Figure style: a style "Default, as in a new graph", which brings back the look set in Preferences > 2D Plots.
 - Fixes: A figure style painted error bars in a colour of their own; they take the colour of their curve now.
 - New error bars start at the edge of the symbol and are not drawn over it ("Through Symbol" is off); in saved projects nothing changes.
+- Fixes: The program crashed when a column became one of months or days, also when it was saved; an empty number became "December" or "Sunday".
+- Fixes: Export of a table to TeX: %, &, _ and # are written so that TeX accepts them, ".tex" is not added twice, the program asks before it replaces a file.
+- Fixes: Fit dialog: the program hung when a formula used a function of the user; limits and first guesses that are expressions (2*pi) or misprints were silently taken as 0; removing one function removed the parameters of others; a crash after a fit with too few points.
+- Fixes: Duplicate window and copied layers: a histogram got random bins, the frame of a pie chart and the size of the layers were lost; a pasted text had a random angle; Paste with nothing copied added an empty text; a copied layer does not keep curves of a deleted table.
+- Fixes: The margin of a graph with a border grew each time when the project was opened.
+- Fixes: Renamed or removed tables and columns: legends and 3D plots of other tables with similar names ("T1", "T10") are left alone; a deleted matrix takes all its maps with it.
+- Fixes: Templates: a matrix template keeps coordinates, formula and number format; an empty or cut template file gives a message.
 - Fixes: Find: the program crashed when nothing was found and the current folder had no folders in it; folders beside the current one are not searched.
 - Fixes: Tables: "Clear" of cells that are not one rectangle also cleared cells between them; row numbers, random values and "Normalize" turned empty cells into zeros, "Normalize" wiped out a column without positive numbers; sorting puts empty cells at the end.
 - Fixes: Copy and paste in tables and matrices: an empty first cell shifted the row, a text with spaces was split into columns, a line end after the last row added a row to a matrix; numbers are copied with all their digits.

@@ -214,6 +214,7 @@ public slots:
     void setFormula(const QString &s);
 
     //! Format the matrix format in a string to save it in a template file
+    void restore(const QStringList &lst) override; // of a template
     QString saveAsTemplate(const QString &info);
 
     //! Return a string to save the matrix in a project file (\<matrix\> section)

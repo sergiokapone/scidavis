@@ -1348,6 +1348,7 @@ void MultiLayer::copy(ApplicationWindow *parent, MultiLayer *ml)
     setSpacing(ml->rowsSpacing(), ml->colsSpacing());
     setAlignement(ml->horizontalAlignement(), ml->verticalAlignement());
     setMargins(ml->leftMargin(), ml->rightMargin(), ml->topMargin(), ml->bottomMargin());
+    setLayerCanvasSize(ml->l_canvas_width, ml->l_canvas_height);
 
     QWidgetList graphsList = ml->graphPtrs();
     for (int i = 0; i < graphsList.count(); i++) {

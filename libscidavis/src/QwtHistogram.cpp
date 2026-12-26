@@ -26,6 +26,7 @@
  *   Boston, MA  02110-1301  USA                                           *
  *                                                                         *
  ***************************************************************************/
+#include "Graph.h"
 #include "QwtHistogram.h"
 #include "core/column/Column.h"
 #include <QPainter>
@@ -38,6 +39,7 @@ QwtHistogram::QwtHistogram(Table *t, const QString &name, int startRow, int endR
     : QwtBarCurve(QwtBarCurve::Vertical, t, "dummy", name, startRow, endRow)
 {
     d_autoBin = true;
+    setType(Graph::Histogram); // not that of the bars: Graph::copy() goes by it
 }
 
 void QwtHistogram::copy(const QwtHistogram *h)

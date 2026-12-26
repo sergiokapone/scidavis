@@ -56,12 +56,31 @@
 #include <QWidgetList>
 #include <QRadioButton>
 #include <QFileDialog>
+#include <functional>
 #include <QGroupBox>
 #include <QLibrary>
 #include <QLocale>
 #include <stdio.h>
 
-#define CONFS(string) QString::number(QLocale().toDouble(string), 'g', boxPrecision->value())
+// "f" is used in "f+1", not in "exp(x)" or "f2"
+static bool containsName(const QString &expression, const QString &name)
+{
+    return !name.isEmpty()
+            && expression.contains(QRegularExpression("(?<!\\w)" + QRegularExpression::escape(name) + "(?!\\w)",
+                                                      QRegularExpression::UseUnicodePropertiesOption));
+}
+
+// A number as this computer writes it, or an expression like 2*pi; throws mu::ParserError
+static double evaluate(const QString &text)
+{
+    bool ok = false;
+    const double value = QLocale().toDouble(text.trimmed(), &ok);
+    if (ok)
+        return value;
+    MyParser parser;
+    parser.SetExpr(text);
+    return parser.Eval();
+}
 
 //! the buttons of a row get the width of the widest one
 static void equalWidths(std::initializer_list<QPushButton *> buttons)
@@ -561,7 +580,7 @@ void FitDialog::saveUserFunction()
         editBox->setFocus();
         return;
     }
-    if (editBox->toPlainText().contains(boxName->text())) {
+    if (containsName(editBox->toPlainText(), boxName->text())) {
         QMessageBox::critical(this, tr("Input function error"),
                               tr("You can't define functions recursively!"));
         editBox->setFocus();
@@ -605,13 +624,10 @@ void FitDialog::removeUserFunction()
         explainBox->setText(QString());
 
         int index = d_user_function_names.indexOf(name);
-        d_user_function_names.removeAll(name);
-
-        QString f = d_user_functions[index];
-        d_user_functions.removeAll(f);
-
-        f = d_user_function_params[index];
-        d_user_function_params.removeAll(f);
+        // by the index: other functions may have the same parameters
+        d_user_function_names.removeAt(index);
+        d_user_functions.removeAt(index);
+        d_user_function_params.removeAt(index);
 
         funcBox->clear();
         funcBox->addItems(d_user_function_names);
@@ -1037,9 +1053,7 @@ void FitDialog::accept()
     QString tolerance = boxTolerance->text().toLower();
     double start, end, eps;
     try {
-        MyParser parser;
-        parser.SetExpr(CONFS(from));
-        start = parser.Eval();
+        start = evaluate(from);
     } catch (mu::ParserError &e) {
         QMessageBox::critical(this, tr("Start limit error"), QStringFromString(e.GetMsg()));
         boxFrom->setFocus();
@@ -1047,9 +1061,7 @@ void FitDialog::accept()
     }
 
     try {
-        MyParser parser;
-        parser.SetExpr(CONFS(to));
-        end = parser.Eval();
+        end = evaluate(to);
     } catch (mu::ParserError &e) {
         QMessageBox::critical(this, tr("End limit error"), QStringFromString(e.GetMsg()));
         boxTo->setFocus();
@@ -1064,9 +1076,7 @@ void FitDialog::accept()
     }
 
     try {
-        MyParser parser;
-        parser.SetExpr(CONFS(tolerance));
-        eps = parser.Eval();
+        eps = evaluate(tolerance);
     } catch (mu::ParserError &e) {
         QMessageBox::critical(0, tr("Tolerance input error"), QStringFromString(e.GetMsg()));
         boxTolerance->setFocus();
@@ -1094,42 +1104,41 @@ void FitDialog::accept()
     double *paramsInit = new double[n];
     QString formula;
 
-    // recursively define variables for user functions used in formula
-    bool found_uf;
-    do {
-        found_uf = false;
-        for (i = 0; i < d_user_function_names.count(); i++)
-            if (boxFunction->toPlainText().contains(d_user_function_names[i])) {
-                QStringList l = d_user_functions[i].split("=");
-                formula += QString("%1=%2\n").arg(d_user_function_names[i]).arg(l[1]);
-                found_uf = true;
-            }
-    } while (found_uf);
+    // define variables for the user functions and built-in functions used in the formula, each before
+    // the one that uses it
+    QStringList defined;
+    std::function<void(const QString &)> define = [&](const QString &text) {
+        auto one = [&](const QString &name, const QString &expression) {
+            if (defined.contains(name) || !containsName(text, name))
+                return;
+            defined << name;
+            define(expression);
+            formula += name + "=" + expression + "\n";
+        };
+        for (int k = 0; k < d_user_function_names.count(); k++)
+            one(d_user_function_names[k], d_user_functions[k].section("=", 1));
+        for (int k = 0; k < d_built_in_function_names.count() && k < d_built_in_functions.count(); k++)
+            one(d_built_in_function_names[k], d_built_in_functions[k]);
+    };
+    define(boxFunction->toPlainText());
     formula += boxFunction->toPlainText();
-
-    // define variables for builtin functions used in formula
-    for (i = 0; i < d_built_in_function_names.count(); i++)
-        if (formula.contains(d_built_in_function_names[i]))
-            formula.prepend(QString("%1=%2\n")
-                                    .arg(d_built_in_function_names[i])
-                                    .arg(d_built_in_functions[i]));
 
     if (!boxParams->isColumnHidden(2)) {
         int j = 0;
         for (i = 0; i < rows; i++) {
             QCheckBox *cb = (QCheckBox *)boxParams->cellWidget(i, 2);
             if (!cb->isChecked()) {
-                paramsInit[j] = QLocale().toDouble(boxParams->item(i, 1)->text());
+                paramsInit[j] = evaluate(boxParams->item(i, 1)->text());
                 parameters << boxParams->item(i, 0)->text();
                 j++;
             } else
                 formula.prepend(QString("%1=%2\n")
                                         .arg(boxParams->item(i, 0)->text())
-                                        .arg(CONFS(boxParams->item(i, 1)->text())));
+                                        .arg(QString::number(evaluate(boxParams->item(i, 1)->text()), 'g', 17)));
         }
     } else {
         for (i = 0; i < n; i++) {
-            paramsInit[i] = QLocale().toDouble(boxParams->item(i, 1)->text());
+            paramsInit[i] = evaluate(boxParams->item(i, 1)->text());
             parameters << boxParams->item(i, 0)->text();
         }
     }
@@ -1146,7 +1155,9 @@ void FitDialog::accept()
     else if (boxUseBuiltIn->isChecked() && categoryBox->currentRow() == 3) {
         d_fitter = new PluginFit(app, d_graph);
         if (!((PluginFit *)d_fitter)->load(d_plugin_files_list[funcBox->currentRow()])) {
+            delete d_fitter;
             d_fitter = 0;
+            delete[] paramsInit;
             return;
         }
         d_fitter->setInitialGuesses(paramsInit);
@@ -1181,6 +1192,8 @@ void FitDialog::accept()
 
     d_fitter->fit();
     auto res = d_fitter->results();
+    if (int(res.size()) < n) // no fit, there was a message
+        return;
     if (!boxParams->isColumnHidden(2)) {
         int j = 0;
         for (i = 0; i < rows; i++) {
@@ -1248,9 +1261,7 @@ bool FitDialog::validInitialValues()
         }
 
         try {
-            MyParser parser;
-            parser.SetExpr(CONFS(boxParams->item(i, 1)->text()));
-            parser.Eval();
+            evaluate(boxParams->item(i, 1)->text());
         } catch (mu::ParserError &e) {
             QMessageBox::critical(0, tr("Start limit error"), QStringFromString(e.GetMsg()));
             boxParams->setCurrentCell(i, 1);

@@ -386,7 +386,7 @@ public slots:
     void setCopiedMarkerType(Graph::MarkerType type) { selectedMarkerType = type; };
     void setCopiedMarkerEnds(const QPoint &start, const QPoint &end);
     void setCopiedTextOptions(int bkg, const QString &text, const QFont &font, const QColor &color,
-                              const QColor &bkgColor);
+                              const QColor &bkgColor, int angle = 0);
     void setCopiedArrowOptions(int width, Qt::PenStyle style, const QColor &color, bool start,
                                bool end, int headLength, int headAngle, bool filledHead);
     void setCopiedImageName(const QString &fn) { auxMrkFileName = fn; };
@@ -820,7 +820,7 @@ private:
     int n_curves;
     int widthLine, defaultMarkerFrame;
     QColor defaultTextMarkerColor, defaultTextMarkerBackground;
-    int auxMrkAngle, auxMrkBkg, auxMrkWidth;
+    int auxMrkAngle = 0, auxMrkBkg = 0, auxMrkWidth = 1;
     int auxArrowHeadLength, auxArrowHeadAngle;
     long selectedMarker, legendMarkerID;
     bool startArrowOn, endArrowOn, drawTextOn, drawLineOn, drawArrowOn;

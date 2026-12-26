@@ -101,8 +101,13 @@ public:
     bool axisValid(int axis) const { return isAxisValid(axis); }
 
     //! Widget margin around the plot (Qwt 6 has no QwtPlot::setMargin()).
-    void setMargin(int d) { setContentsMargins(d, d, d, d); }
-    int margin() const { return contentsMargins().left(); }
+    //! QFrame adds the width of the frame to the margins of the widget: here it is not counted.
+    void setMargin(int d)
+    {
+        d += frameWidth();
+        setContentsMargins(d, d, d, d);
+    }
+    int margin() const { return contentsMargins().left() - frameWidth(); }
 
 protected:
     void drawItems(QPainter *painter, const QRectF &rect, const QwtScaleMap map[axisCnt]) const override;

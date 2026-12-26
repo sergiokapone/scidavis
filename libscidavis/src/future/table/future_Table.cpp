@@ -1620,7 +1620,9 @@ void Table::showTeXTableExportDialog()
     TeXTableExportDialog export_Dialog;
 
     export_Dialog.setFileMode(QFileDialog::AnyFile);
+    export_Dialog.setAcceptMode(QFileDialog::AcceptSave); // asks before a file is replaced
     export_Dialog.setNameFilter("*.tex");
+    export_Dialog.setDefaultSuffix("tex");
 
     // Set the default file name by the name of the table
     export_Dialog.selectFile(name());
@@ -1631,15 +1633,44 @@ void Table::showTeXTableExportDialog()
         // Get file name
         QString fileName = export_Dialog.selectedFiles().first();
 
-        // Add  file extention
-        fileName += export_Dialog.selectedNameFilter().remove(0, 1);
-
         // Get TeX table settings
         TeXTableSettings tex_settings = export_Dialog.tex_TableSettings();
 
         // Export to TeX table
         export_to_TeX(fileName, tex_settings);
     }
+}
+
+// A cell for TeX: the signs that mean something in TeX get a backslash, unless there is one already;
+// formulas between dollars are left as they are.
+static QString texText(const QString &text)
+{
+    int dollars = 0;
+    for (int i = 0; i < text.size(); i++)
+        if (text[i] == '$' && (i == 0 || text[i - 1] != '\\'))
+            dollars++;
+    const bool formulas = dollars % 2 == 0; // a single dollar is money
+    bool inFormula = false;
+    QString result;
+    for (int i = 0; i < text.size(); i++) {
+        const QChar c = text[i];
+        const bool escaped = i > 0 && text[i - 1] == '\\';
+        if (c == '$' && !escaped) {
+            if (formulas)
+                inFormula = !inFormula;
+            else
+                result += '\\';
+        } else if (!inFormula && !escaped) {
+            if (c == '^') {
+                result += "\\textasciicircum{}";
+                continue;
+            }
+            if (QString("&%#_").contains(c))
+                result += '\\';
+        }
+        result += c;
+    }
+    return result.replace('\n', ' ');
 }
 
 bool Table::export_to_TeX(QString fileName, TeXTableSettings &tex_settings)
@@ -1696,7 +1727,7 @@ bool Table::export_to_TeX(QString fileName, TeXTableSettings &tex_settings)
 
     // Check whether the TeX table should have caption
     if (tex_settings.with_caption())
-        out << "\\begin{table} \n \\caption{" << name() << "}\n";
+        out << "\\begin{table} \n \\caption{" << texText(name()) << "}\n";
 
     // begin tabular with all parameters
     out << QString("\\begin{tabular}{|*{") + QString().setNum(columns_list.count()) + ("}{")
@@ -1708,7 +1739,7 @@ bool Table::export_to_TeX(QString fileName, TeXTableSettings &tex_settings)
         // Get the columns labes
         QStringList columns_labels;
         foreach (Column *col, columns_list)
-            columns_labels << col->name();
+            columns_labels << texText(col->name());
         out << columns_labels.join(" & ") << "\\\\ \\hline \n";
     }
 
@@ -1717,7 +1748,9 @@ bool Table::export_to_TeX(QString fileName, TeXTableSettings &tex_settings)
     for (int row_index = first_row_index; row_index < last_row_index + 1; row_index++) {
         str_row.clear();
         foreach (Column *col, columns_list)
-            str_row << col->asStringColumn()->textAt(row_index);
+            str_row << (col->isInvalid(row_index)
+                                ? QString()
+                                : texText(col->asStringColumn()->textAt(row_index)));
         out << str_row.join(" & ") << " \\\\ \\hline \n ";
     }
 

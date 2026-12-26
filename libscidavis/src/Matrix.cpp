@@ -216,6 +216,24 @@ QString Matrix::saveToString(const QString &geometry)
 #endif
 }
 
+void Matrix::restore(const QStringList &lst)
+{
+    for (int i = 0; i < lst.size(); i++) {
+        const QStringList fields = lst.at(i).split("\t");
+        if (fields[0] == "ColWidth" && fields.size() > 1)
+            setColumnsWidth(fields[1].toInt());
+        else if (fields[0] == "<formula>") {
+            QStringList text;
+            for (i++; i < lst.size() && lst.at(i) != "</formula>"; i++)
+                text << lst.at(i);
+            setFormula(text.join("\n"));
+        } else if (fields[0] == "TextFormat" && fields.size() > 2 && !fields[1].isEmpty())
+            setTextFormat(fields[1].at(0), fields[2].toInt());
+        else if (fields[0] == "Coordinates" && fields.size() > 4)
+            setCoordinates(fields[1].toDouble(), fields[2].toDouble(), fields[3].toDouble(), fields[4].toDouble());
+    }
+}
+
 QString Matrix::saveAsTemplate(const QString &info)
 {
     QString s = "<matrix>\t";

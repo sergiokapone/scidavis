@@ -1157,6 +1157,7 @@ public:
     QString auxMrkText;
     QFont auxMrkFont;
     QColor auxMrkColor, auxMrkBkgColor;
+    int auxMrkAngle = 0;
     QPoint auxMrkStart, auxMrkEnd;
     Qt::PenStyle auxMrkStyle;
     QString auxMrkFileName;

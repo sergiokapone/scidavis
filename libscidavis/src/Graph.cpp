@@ -1617,7 +1617,7 @@ void Graph::pasteMarker()
             o = QPoint(auxMrkStart.x() + 20, auxMrkStart.y() + 20);
         mrk->setOrigin(o);
         mrk->setSize(QRect(auxMrkStart, auxMrkEnd).size());
-    } else {
+    } else if (selectedMarkerType == Text) {
         Legend *mrk = new Legend(d_plot);
         int texts = d_texts.size();
         d_texts.resize(++texts);
@@ -1646,8 +1646,9 @@ void Graph::setCopiedMarkerEnds(const QPoint &start, const QPoint &end)
 }
 
 void Graph::setCopiedTextOptions(int bkg, const QString &text, const QFont &font,
-                                 const QColor &color, const QColor &bkgColor)
+                                 const QColor &color, const QColor &bkgColor, int angle)
 {
+    auxMrkAngle = angle;
     auxMrkBkg = bkg;
     auxMrkText = text;
     auxMrkFont = font;
@@ -3297,6 +3298,13 @@ bool Graph::insertCurve(Table *w, const QString &xColName, const QString &yColNa
     case Histogram:
     case Box:
     case Pie:
+    case ErrorBars: // these need more than two columns or a matrix
+    case VectXYXY:
+    case VectXYAM:
+    case ColorMap:
+    case GrayMap:
+    case ContourMap:
+    case Function:
         return false;
     case VerticalBars:
         c = new QwtBarCurve(QwtBarCurve::Vertical, w, xColName, yColName, startRow, endRow);
@@ -3472,7 +3480,8 @@ void Graph::removePie()
 
 void Graph::removeCurves(const QString &s)
 {
-    const QRegularExpression re("\\b" + QRegularExpression::escape(s) + "\\b");
+    // a whole name of the list "T_1(X),T_2(Y)", not a part of one: "T_2" is not "T_2-a"
+    const QRegularExpression re("(^|,)" + QRegularExpression::escape(s) + "(\\(|,|$)");
     for (int i = n_curves - 1; i >= 0; --i) {
         QwtPlotItem *it = plotItem(i);
         if (!it)
@@ -4445,6 +4454,8 @@ void Graph::copy(ApplicationWindow *parent, Graph *g)
     d_plot->setTitle(g->plotWidget()->title());
 
     drawCanvasFrame(g->framed(), g->canvasFrameWidth(), g->canvasFrameColor());
+    static_cast<QwtPlotCanvas *>(d_plot->canvas()) // plotPie() draws a frame here
+            ->setLineWidth(static_cast<QwtPlotCanvas *>(plot->canvas())->lineWidth());
 
     for (i = 0; i < 4; i++) {
         setAxisTitle(i, g->axisTitle(i));
@@ -4555,7 +4566,7 @@ void Graph::copy(ApplicationWindow *parent, Graph *g)
         } else if (it->rtti() == QwtPlotItem::Rtti_PlotSpectrogram) {
             Spectrogram *sp = ((Spectrogram *)it)->copy();
             c_keys.resize(++n_curves);
-            c_keys[i] = d_plot->insertCurve(sp);
+            c_keys[n_curves - 1] = d_plot->insertCurve(sp);
 
             sp->showColorScale(((Spectrogram *)it)->colorScaleAxis(),
                                ((Spectrogram *)it)->hasColorScale());
@@ -4563,7 +4574,7 @@ void Graph::copy(ApplicationWindow *parent, Graph *g)
             sp->setVisible(it->isVisible());
 
             c_type.resize(n_curves);
-            c_type[i] = g->curveType(i);
+            c_type[n_curves - 1] = g->curveType(i);
         }
     }
 
@@ -5168,7 +5179,12 @@ void Graph::updateCurveNames(const QString &oldName, const QString &newName, boo
         Legend *mrk = (Legend *)d_plot->marker(legendMarkerID);
         if (mrk) {
             QStringList lst = mrk->text().split("\n", Qt::SkipEmptyParts);
-            lst.replaceInStrings(oldName, newName);
+            // names of columns, not other words that contain the old name
+            const QRegularExpression re("(?<![\\w-])" + QRegularExpression::escape(oldName)
+                                                + (updateTableName ? "(?=_)" : "(?![\\w-])"),
+                                        QRegularExpression::UseUnicodePropertiesOption);
+            QString name = newName;
+            lst.replaceInStrings(re, name.replace("\\", "\\\\"));
             mrk->setText(lst.join("\n"));
             d_plot->replot();
         }

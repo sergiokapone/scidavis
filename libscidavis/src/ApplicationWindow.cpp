@@ -1930,6 +1930,23 @@ void ApplicationWindow::setListView(const QString &caption, const QString &view)
         it->setText(2, view);
 }
 
+// The data of a 3D plot, "T_1(X),T_2(Y),T_3(Z)", after a table or a column of it got another name; "T"
+// must not be found in "T1_1", nor in the formula of a function.
+static void rename3DColumns(Graph3D *plot, const QString &oldStart, const QString &newStart)
+{
+    if (plot->userFunction())
+        return;
+    QStringList columns = plot->formula().split(",");
+    bool changed = false;
+    for (QString &c : columns)
+        if (c.startsWith(oldStart)) {
+            c = newStart + c.mid(oldStart.length());
+            changed = true;
+        }
+    if (changed)
+        plot->setPlotAssociation(columns.join(","));
+}
+
 void ApplicationWindow::updateTableNames(const QString &oldName, const QString &newName)
 {
     QList<MyWidget *> windows = windowsList();
@@ -1939,11 +1956,7 @@ void ApplicationWindow::updateTableNames(const QString &oldName, const QString &
             foreach (QWidget *widget, gr_lst)
                 ((Graph *)widget)->updateCurveNames(oldName, newName);
         } else if (w->inherits("Graph3D")) {
-            QString name = ((Graph3D *)w)->formula();
-            if (name.contains(oldName, Qt::CaseSensitive)) {
-                name.replace(oldName, newName);
-                ((Graph3D *)w)->setPlotAssociation(name);
-            }
+            rename3DColumns((Graph3D *)w, oldName + "_", newName + "_");
         }
     }
 }
@@ -1957,11 +1970,7 @@ void ApplicationWindow::updateColNames(const QString &oldName, const QString &ne
             foreach (QWidget *widget, gr_lst)
                 ((Graph *)widget)->updateCurveNames(oldName, newName, false);
         } else if (w->inherits("Graph3D")) {
-            QString name = ((Graph3D *)w)->formula();
-            if (name.contains(oldName)) {
-                name.replace(oldName, newName);
-                ((Graph3D *)w)->setPlotAssociation(name);
-            }
+            rename3DColumns((Graph3D *)w, oldName + "(", newName + "(");
         }
     }
 }
@@ -1971,11 +1980,8 @@ void ApplicationWindow::changeMatrixName(const QString &oldName, const QString &
     QList<MyWidget *> lst = windowsList();
     foreach (MyWidget *w, lst) {
         if (w->inherits("Graph3D")) {
-            QString s = ((Graph3D *)w)->formula();
-            if (s.contains(oldName)) {
-                s.replace(oldName, newName);
-                ((Graph3D *)w)->setPlotAssociation(s);
-            }
+            if (((Graph3D *)w)->formula() == "matrix<" + oldName + ">")
+                ((Graph3D *)w)->setPlotAssociation("matrix<" + newName + ">");
         } else if (w->inherits("MultiLayer")) {
             QWidgetList graphsList = ((MultiLayer *)w)->graphPtrs();
             foreach (QWidget *gr_widget, graphsList) {
@@ -1996,6 +2002,14 @@ void ApplicationWindow::remove3DMatrixPlots(Matrix *m)
     if (!m)
         return;
 
+    auto removeMaps = [m](Graph *g) {
+        for (int i = g->curves() - 1; i >= 0; i--) {
+            Spectrogram *sp = (Spectrogram *)g->plotItem(i);
+            if (sp && sp->rtti() == QwtPlotItem::Rtti_PlotSpectrogram && sp->matrix() == m)
+                g->removeCurve(i);
+        }
+    };
+
     QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
 
     QList<MyWidget *> windows = windowsList();
@@ -2004,16 +2018,12 @@ void ApplicationWindow::remove3DMatrixPlots(Matrix *m)
             ((Graph3D *)w)->clearData();
         else if (w->inherits("MultiLayer")) {
             QWidgetList graphsList = ((MultiLayer *)w)->graphPtrs();
-            for (int j = 0; j < (int)graphsList.count(); j++) {
-                Graph *g = (Graph *)graphsList.at(j);
-                for (int i = 0; i < g->curves(); i++) {
-                    Spectrogram *sp = (Spectrogram *)g->plotItem(i);
-                    if (sp && sp->rtti() == QwtPlotItem::Rtti_PlotSpectrogram && sp->matrix() == m)
-                        g->removeCurve(i);
-                }
-            }
+            for (QWidget *graph : graphsList)
+                removeMaps((Graph *)graph);
         }
     }
+    if (lastCopiedLayer)
+        removeMaps(lastCopiedLayer);
     QApplication::restoreOverrideCursor();
 }
 
@@ -3495,10 +3505,16 @@ void ApplicationWindow::removeCurves(const QString &name)
             foreach (QWidget *widget, lst)
                 ((Graph *)widget)->removeCurves(name);
         } else if (w->inherits("Graph3D")) {
-            if ((((Graph3D *)w)->formula()).contains(name))
-                ((Graph3D *)w)->clearData();
+            if (!((Graph3D *)w)->userFunction())
+                for (const QString &c : ((Graph3D *)w)->formula().split(","))
+                    if (c.startsWith(name + "(")) {
+                        ((Graph3D *)w)->clearData();
+                        break;
+                    }
         }
     }
+    if (lastCopiedLayer) // it can be pasted later
+        lastCopiedLayer->removeCurves(name);
     QApplication::restoreOverrideCursor();
 }
 
@@ -5279,8 +5295,8 @@ void ApplicationWindow::openTemplate()
             t.setEncoding(QStringConverter::Utf8);
             f.open(QIODevice::ReadOnly);
             QStringList l = t.readLine().split(QRegularExpression("\\s"), Qt::SkipEmptyParts);
-            QString fileType = l[0];
-            if ((fileType != "SciDAVis") && (fileType != "QtiPlot")) {
+            QString fileType = l.value(0);
+            if (l.size() < 2 || (fileType != "SciDAVis" && fileType != "QtiPlot")) {
                 QMessageBox::critical(
                         this, tr("File opening error"),
                         tr("The file: <b> %1 </b> was not created using SciDAVis!").arg(fn));
@@ -5345,7 +5361,7 @@ void ApplicationWindow::openTemplate()
                             QString s = t.readLine();
                             if (s.left(7) == "<graph>") {
                                 QStringList lst;
-                                while (s != "</graph>") {
+                                while (s != "</graph>" && !t.atEnd()) {
                                     s = t.readLine();
                                     lst << s;
                                 }
@@ -8330,6 +8346,7 @@ void ApplicationWindow::copyMarker()
             auxMrkFont = m->font();
             auxMrkBkg = m->frameStyle();
             auxMrkBkgColor = m->backgroundColor();
+            auxMrkAngle = m->angle();
         } else if (copiedMarkerType == Graph::Arrow) {
             ArrowMarker *m = (ArrowMarker *)g->selectedMarkerPtr();
             auxMrkWidth = m->width();
@@ -8389,7 +8406,7 @@ void ApplicationWindow::pasteSelection()
 
             if (copiedMarkerType == Graph::Text)
                 g->setCopiedTextOptions(auxMrkBkg, auxMrkText, auxMrkFont, auxMrkColor,
-                                        auxMrkBkgColor);
+                                        auxMrkBkgColor, auxMrkAngle);
             if (copiedMarkerType == Graph::Arrow)
                 g->setCopiedArrowOptions(auxMrkWidth, auxMrkStyle, auxMrkColor, startArrowOn,
                                          endArrowOn, arrowHeadLength, arrowHeadAngle,
@@ -8454,8 +8471,10 @@ MyWidget *ApplicationWindow::clone(MyWidget *w)
             nw = openMatrixPlot3D(caption, s, g->xStart(), g->xStop(), g->yStart(), g->yStop(),
                                   g->zStart(), g->zStop());
 
-        if (!nw)
+        if (!nw) {
+            QApplication::restoreOverrideCursor();
             return 0;
+        }
 
         ((Graph3D *)nw)->copy(g);
         customToolBars((MyWidget *)nw);
