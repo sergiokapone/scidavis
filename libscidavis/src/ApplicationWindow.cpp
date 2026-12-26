@@ -15219,6 +15219,17 @@ void ApplicationWindow::addFolderListViewItem(Folder *f)
 void ApplicationWindow::find(const QString &s, bool windowNames, bool labels, bool folderNames,
                              bool caseSensitive, bool partialMatch, bool subfolders)
 {
+    // the folders below the current one, not those that come after it in the tree
+    QList<FolderListItem *> below;
+    std::function<void(QTreeWidgetItem *)> collect = [&](QTreeWidgetItem *parent) {
+        for (int i = 0; parent && i < parent->childCount(); i++) {
+            below << static_cast<FolderListItem *>(parent->child(i));
+            collect(parent->child(i));
+        }
+    };
+    if (subfolders)
+        collect(folders.currentItem());
+
     if (windowNames || labels) {
         MyWidget *w =
                 current_folder->findWindow(s, windowNames, labels, caseSensitive, partialMatch);
@@ -15228,9 +15239,7 @@ void ApplicationWindow::find(const QString &s, bool windowNames, bool labels, bo
         }
 
         if (subfolders) {
-            FolderListItem *item = (FolderListItem *)folders.currentItem()->child(0);
-            QTreeWidgetItemIterator it(item);
-            while (item) {
+            for (FolderListItem *item : below) {
                 Folder *f = item->folder();
                 MyWidget *w = f->findWindow(s, windowNames, labels, caseSensitive, partialMatch);
                 if (w) {
@@ -15238,8 +15247,6 @@ void ApplicationWindow::find(const QString &s, bool windowNames, bool labels, bo
                     activateSubWindow(w);
                     return;
                 }
-                it++;
-                item = (FolderListItem *)(*it);
             }
         }
     }
@@ -15252,17 +15259,12 @@ void ApplicationWindow::find(const QString &s, bool windowNames, bool labels, bo
         }
 
         if (subfolders) {
-            FolderListItem *item = (FolderListItem *)folders.currentItem()->child(0);
-            QTreeWidgetItemIterator it(item);
-            while (item) {
+            for (FolderListItem *item : below) {
                 Folder *f = item->folder()->findSubfolder(s, caseSensitive, partialMatch);
                 if (f) {
                     folders.setCurrentItem(f->folderListItem());
                     return;
                 }
-
-                it++;
-                item = (FolderListItem *)(*it);
             }
         }
     }

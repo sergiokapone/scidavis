@@ -32,6 +32,8 @@
 #include "table/future_Table.h"
 #include "core/Project.h"
 #include "lib/ActionManager.h"
+#include <cmath>
+#include <functional>
 #include <QItemSelectionModel>
 #include <QTime>
 #include <QtGlobal>
@@ -406,7 +408,7 @@ void Table::copySelection()
                     // convert using modified locale
                     output_str += noSeparators.toString(col_ptr->valueAt(first_row + r),
                                                         out_fltr->numericFormat(),
-                                                        16); // copy with max. precision
+                                                        QLocale::FloatingPointShortest); // all digits
                     }
                 } else {
                     output_str += text(first_row + r, first_col + c);
@@ -444,13 +446,23 @@ void Table::pasteIntoSelection(const bool isTransposed)
     const QMimeData *mimeData = clipboard->mimeData();
 
     if (mimeData && mimeData->hasText()) {
-        QString input_str = clipboard->text().trimmed();
+        QString input_str = clipboard->text();
+        while (input_str.endsWith('\n') || input_str.endsWith('\r'))
+            input_str.chop(1);
+        // between tabs there are cells, an empty one too; without tabs columns of a text are meant
+        const bool tabs = input_str.contains('\t');
         QList<QStringList> cell_texts;
         static const QRegularExpression rowSplitRe("\\n|\\r\\n|\\r");
         static const QRegularExpression colSplitRe("( +|\\s)");
         QStringList input_rows(input_str.split(rowSplitRe));
         for (int i = 0; i < input_rows.count(); i++) {
-            auto cells = input_rows.at(i).trimmed().split(colSplitRe, Qt::KeepEmptyParts);
+            QStringList cells;
+            if (tabs) {
+                cells = input_rows.at(i).split('\t');
+                for (QString &cell : cells)
+                    cell = cell.trimmed();
+            } else
+                cells = input_rows.at(i).trimmed().split(colSplitRe, Qt::KeepEmptyParts);
             if (isTransposed) {
                 for (; cells.count() > cell_texts.count();)
                     cell_texts.append(QStringList());
@@ -538,7 +550,7 @@ void Table::pasteIntoSelection(const bool isTransposed)
                     auto filter = dynamic_cast<String2DoubleFilter *>(col_ptr->inputFilter());
                     if (nullptr != filter)
                         for (const auto &value : cols_texts.at(c))
-                            if (("-" != value) && (filter->isInvalid(value))) {
+                            if (!value.isEmpty() && ("-" != value) && (filter->isInvalid(value))) {
                                 col_ptr->setColumnMode(SciDAVis::ColumnMode::Text);
                                 break;
                             }
@@ -624,6 +636,29 @@ void Table::recalculateSelectedCells()
 #endif
 }
 
+// The replace...() functions of a column fill empty cells with zeros: cells that were empty before and
+// are not changed by a command must stay empty.
+static QList<int> emptyRows(const Column *col, int first, int last,
+                            const std::function<bool(int)> &isChanged)
+{
+    QList<int> rows;
+    for (int row = first; row <= last; row++)
+        if (!isChanged(row) && col->isInvalid(row))
+            rows << row;
+    return rows;
+}
+
+static void setEmpty(Column *col, const QList<int> &rows)
+{
+    for (int i = 0; i < rows.size();) { // whole intervals: one undo command for each
+        int j = i;
+        while (j + 1 < rows.size() && rows.at(j + 1) == rows.at(j) + 1)
+            j++;
+        col->setInvalid(Interval<int>(rows.at(i), rows.at(j)), true);
+        i = j + 1;
+    }
+}
+
 void Table::fillSelectedCellsWithRowNumbers()
 {
     if (!d_view)
@@ -639,6 +674,9 @@ void Table::fillSelectedCellsWithRowNumbers()
     beginMacro(tr("%1: fill cells with row numbers").arg(name()));
     foreach (Column *col_ptr, d_view->selectedColumns()) {
         int col = columnIndex(col_ptr);
+        const QList<int> empties = emptyRows(col_ptr, first, last, [&](int row) {
+            return d_view->isCellSelected(row, col);
+        });
         switch (col_ptr->columnMode()) {
         case SciDAVis::ColumnMode::Numeric: {
             QVector<qreal> results(last - first + 1);
@@ -661,8 +699,9 @@ void Table::fillSelectedCellsWithRowNumbers()
             break;
         }
         default:
-            break;
+            continue;
         }
+        setEmpty(col_ptr, empties);
     }
     endMacro();
     RESET_CURSOR;
@@ -683,6 +722,9 @@ void Table::fillSelectedCellsWithRandomNumbers()
     beginMacro(tr("%1: fill cells with random values").arg(name()));
     foreach (Column *col_ptr, d_view->selectedColumns()) {
         int col = columnIndex(col_ptr);
+        const QList<int> empties = emptyRows(col_ptr, first, last, [&](int row) {
+            return d_view->isCellSelected(row, col);
+        });
         switch (col_ptr->columnMode()) {
         case SciDAVis::ColumnMode::Numeric: {
             QVector<qreal> results(last - first + 1);
@@ -726,6 +768,7 @@ void Table::fillSelectedCellsWithRandomNumbers()
             break;
         }
         }
+        setEmpty(col_ptr, empties);
     }
     endMacro();
     RESET_CURSOR;
@@ -870,11 +913,15 @@ void Table::normalizeColumns(QList<Column *> cols)
                 if (col->valueAt(row) > max)
                     max = col->valueAt(row);
             }
+            if (max == 0.0) // no positive numbers: nothing to divide by
+                continue;
+            const QList<int> empties =
+                    emptyRows(col, 0, col->rowCount() - 1, [](int) { return false; });
             QVector<qreal> results(col->rowCount());
-            if (max != 0.0) // avoid division by zero
-                for (int row = 0; row < col->rowCount(); row++)
-                    results[row] = col->valueAt(row) / max;
+            for (int row = 0; row < col->rowCount(); row++)
+                results[row] = col->valueAt(row) / max;
             col->replaceValues(0, results);
+            setEmpty(col, empties);
         }
     }
     endMacro();
@@ -907,13 +954,16 @@ void Table::normalizeSelection()
         foreach (Column *col_ptr, d_view->selectedColumns()) {
             int col = columnIndex(col_ptr);
             if (col_ptr->dataType() == SciDAVis::TypeDouble) {
-                QVector<qreal> results(rowCount());
+                const QList<int> empties = emptyRows(col_ptr, 0, col_ptr->rowCount() - 1,
+                                                     [](int) { return false; });
+                QVector<qreal> results(col_ptr->rowCount());
                 for (int row = 0; row < col_ptr->rowCount(); row++)
                     if (d_view->isCellSelected(row, col))
                         results[row] = col_ptr->valueAt(row) / max;
                     else
                         results[row] = col_ptr->valueAt(row);
                 col_ptr->replaceValues(0, results);
+                setEmpty(col_ptr, empties);
             }
         }
     }
@@ -1001,11 +1051,22 @@ void Table::clearSelectedCells()
     beginMacro(QObject::tr("%1: clear selected cell(s)").arg(name()));
     QList<Column *> list = d_view->selectedColumns();
     foreach (Column *col_ptr, list) {
+        // the selected cells of this column: the selection need not be a rectangle
+        const int col = columnIndex(col_ptr);
+        IntervalAttribute<bool> selected;
+        for (Interval<int> rows : d_view->selectedRows().intervals())
+            for (int row = rows.start(); row <= rows.end(); row++)
+                if (d_view->isCellSelected(row, col)) {
+                    const int from = row;
+                    while (row < rows.end() && d_view->isCellSelected(row + 1, col))
+                        row++;
+                    selected.setValue(Interval<int>(from, row), true);
+                }
         if (d_view->formulaModeActive())
-            foreach (Interval<int> i, d_view->selectedRows().intervals())
+            foreach (Interval<int> i, selected.intervals())
                 col_ptr->setFormula(i, "");
         else
-            foreach (Interval<int> i, d_view->selectedRows().intervals())
+            foreach (Interval<int> i, selected.intervals())
                 if (i.end() == col_ptr->rowCount() - 1)
                     col_ptr->removeRows(i.start(), i.size());
                 else {
@@ -1939,37 +2000,6 @@ void Table::sortColumns(Column *leading, QList<Column *> cols, bool ascending)
     if (cols.isEmpty())
         return;
 
-    // the normal QPair comparison does not work properly with descending sorting
-    // thefore we use our own compare functions
-    class CompareFunctions
-    {
-    public:
-        static bool doubleLess(const QPair<double, int> &a, const QPair<double, int> &b)
-        {
-            return a.first < b.first;
-        }
-        static bool doubleGreater(const QPair<double, int> &a, const QPair<double, int> &b)
-        {
-            return a.first > b.first;
-        }
-        static bool QStringLess(const QPair<QString, int> &a, const QPair<QString, int> &b)
-        {
-            return a < b;
-        }
-        static bool QStringGreater(const QPair<QString, int> &a, const QPair<QString, int> &b)
-        {
-            return a > b;
-        }
-        static bool QDateTimeLess(const QPair<QDateTime, int> &a, const QPair<QDateTime, int> &b)
-        {
-            return a < b;
-        }
-        static bool QDateTimeGreater(const QPair<QDateTime, int> &a, const QPair<QDateTime, int> &b)
-        {
-            return a > b;
-        }
-    };
-
     WAIT_CURSOR;
     beginMacro(tr("%1: sort column(s)").arg(name()));
 
@@ -2079,42 +2109,38 @@ void Table::sortColumns(Column *leading, QList<Column *> cols, bool ascending)
 
     auto buildOrder = [ascending](Column *keyCol) -> QVector<int> {
         const int rows = keyCol->rowCount();
-        QVector<int> order(rows);
-        if (keyCol->dataType() == SciDAVis::TypeDouble) {
-            QVector<QPair<double, int>> map;
-            map.reserve(rows);
-            for (int j = 0; j < rows; j++)
-                map.append(QPair<double, int>(keyCol->valueAt(j), j));
-            if (ascending)
-                std::stable_sort(map.begin(), map.end(), CompareFunctions::doubleLess);
-            else
-                std::stable_sort(map.begin(), map.end(), CompareFunctions::doubleGreater);
-            for (int j = 0; j < rows; j++)
-                order[j] = map[j].second;
-        } else if (keyCol->dataType() == SciDAVis::TypeQString) {
-            QVector<QPair<QString, int>> map;
-            map.reserve(rows);
-            for (int j = 0; j < rows; j++)
-                map.append(QPair<QString, int>(keyCol->textAt(j), j));
-            if (ascending)
-                std::stable_sort(map.begin(), map.end(), CompareFunctions::QStringLess);
-            else
-                std::stable_sort(map.begin(), map.end(), CompareFunctions::QStringGreater);
-            for (int j = 0; j < rows; j++)
-                order[j] = map[j].second;
-        } else if (keyCol->dataType() == SciDAVis::TypeQDateTime) {
-            QVector<QPair<QDateTime, int>> map;
-            map.reserve(rows);
-            for (int j = 0; j < rows; j++)
-                map.append(QPair<QDateTime, int>(keyCol->dateTimeAt(j), j));
-            if (ascending)
-                std::stable_sort(map.begin(), map.end(), CompareFunctions::QDateTimeLess);
-            else
-                std::stable_sort(map.begin(), map.end(), CompareFunctions::QDateTimeGreater);
-            for (int j = 0; j < rows; j++)
-                order[j] = map[j].second;
+        const auto type = keyCol->dataType();
+        // empty cells have no place among the others: they go to the end, up or down
+        QVector<int> order, empties;
+        order.reserve(rows);
+        for (int j = 0; j < rows; j++) {
+            const bool empty = keyCol->isInvalid(j)
+                    || (type == SciDAVis::TypeDouble && std::isnan(keyCol->valueAt(j)))
+                    || (type == SciDAVis::TypeQString && keyCol->textAt(j).isEmpty());
+            (empty ? empties : order) << j;
         }
-        return order;
+        auto sortBy = [&](const auto &keys) {
+            std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+                return ascending ? keys[a] < keys[b] : keys[b] < keys[a];
+            });
+        };
+        if (type == SciDAVis::TypeDouble) {
+            QVector<double> keys(rows);
+            for (int j = 0; j < rows; j++)
+                keys[j] = keyCol->valueAt(j);
+            sortBy(keys);
+        } else if (type == SciDAVis::TypeQString) {
+            QVector<QString> keys(rows);
+            for (int j = 0; j < rows; j++)
+                keys[j] = keyCol->textAt(j);
+            sortBy(keys);
+        } else if (type == SciDAVis::TypeQDateTime) {
+            QVector<QDateTime> keys(rows);
+            for (int j = 0; j < rows; j++)
+                keys[j] = keyCol->dateTimeAt(j);
+            sortBy(keys);
+        }
+        return order + empties;
     };
 
     if (leading == 0) // sort separately

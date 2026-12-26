@@ -9,6 +9,9 @@
 - Figure style: a style "Default, as in a new graph", which brings back the look set in Preferences > 2D Plots.
 - Fixes: A figure style painted error bars in a colour of their own; they take the colour of their curve now.
 - New error bars start at the edge of the symbol and are not drawn over it ("Through Symbol" is off); in saved projects nothing changes.
+- Fixes: Find: the program crashed when nothing was found and the current folder had no folders in it; folders beside the current one are not searched.
+- Fixes: Tables: "Clear" of cells that are not one rectangle also cleared cells between them; row numbers, random values and "Normalize" turned empty cells into zeros, "Normalize" wiped out a column without positive numbers; sorting puts empty cells at the end.
+- Fixes: Copy and paste in tables and matrices: an empty first cell shifted the row, a text with spaces was split into columns, a line end after the last row added a row to a matrix; numbers are copied with all their digits.
 - Fixes: 3D surface of a matrix: x and y were exchanged (a matrix that is not square was drawn wrong), the plot looked different after opening the project; matrices with coordinates that go down; the last row or column does not get lost.
 - Fixes: Maps of a matrix (gray, colour, contours): the lowest row was drawn as the row above it, cells were shifted when the coordinates do not begin at a multiple of the step; contour lines: a level more after each change of the matrix.
 - Fixes: Append project: maps and 3D surfaces use the matrices of the appended project; a 3D plot gets a name of its own.

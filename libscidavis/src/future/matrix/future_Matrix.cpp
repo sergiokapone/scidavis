@@ -243,13 +243,15 @@ void Matrix::copySelection()
 
     WAIT_CURSOR;
     QString output_str;
+    QLocale locale;
+    locale.setNumberOptions(locale.numberOptions() | QLocale::OmitGroupSeparator);
 
     for (int r = 0; r < rows; r++) {
         for (int c = 0; c < cols; c++) {
             if (d_view->isCellSelected(first_row + r, first_col + c))
-                output_str += QLocale().toString(cell(first_row + r, first_col + c),
-                                                 d_matrix_private->numericFormat(),
-                                                 16); // copy with max. precision
+                output_str += locale.toString(cell(first_row + r, first_col + c),
+                                              d_matrix_private->numericFormat(),
+                                              QLocale::FloatingPointShortest); // all digits
             if (c < cols - 1)
                 output_str += "\t";
         }
@@ -281,7 +283,9 @@ void Matrix::pasteIntoSelection()
     const QClipboard *clipboard = QApplication::clipboard();
     const QMimeData *mimeData = clipboard->mimeData();
     if (mimeData && mimeData->hasText()) {
-        QString input_str = QString(clipboard->text());
+        QString input_str = clipboard->text();
+        while (input_str.endsWith('\n') || input_str.endsWith('\r')) // not one more row
+            input_str.chop(1);
         QList<QStringList> cell_texts;
         static const QRegularExpression rowSplitRe("\\n|\\r\\n|\\r");
         QStringList input_rows(input_str.split(rowSplitRe));
