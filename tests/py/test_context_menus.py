@@ -123,11 +123,11 @@ def tests():
         w = graph()
         l = w.activeLayer()
         kids = lambda kind: [x for x in l.findChildren(W.QWidget) if x.metaObject().className() == kind and not x.isHidden()]
-        label = kids("QwtTextLabel")[0]
+        l.setTitle("The title"); l.setXTitle("time"); l.setYTitle("speed"); Q.qWait(20)
+        label = kids("QwtTextLabel")[0]                           # there is none before: the settings can say "no title"
         scale = lambda k: max(kids("QwtScaleWidget"), key=lambda x: x.y() if k == 2 else -x.x())
         title_text = lambda: line(w, "PlotTitle")[0].strip()
         axis_texts = lambda: [x.strip() for x in line(w, "AxesTitles")]
-        l.setTitle("The title"); l.setXTitle("time"); l.setYTitle("speed"); Q.qWait(20)
         title = lambda: Q.mouseClick(label, BTN.RightButton)
         menu(title, "Copy")
         check("title: Copy", clipboard() == "The title" and title_text() == "The title", clipboard())
