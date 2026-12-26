@@ -147,12 +147,12 @@ def tests():
         shutil.copy(project, f)
         M.app.appendProject(f)
         Q.qWait(20)
-        check("the last one is the first in the list", recent() and recent()[0].text() == "&1 " + f, [a.text() for a in recent()][:3])
+        check("the last one is the first in the list", recent() and recent()[0].text() == "&1 " + f.replace("&", "&&"), [a.text() for a in recent()][:3])
         n = len(recent())
         os.remove(f)
         drive(lambda: recent()[0].trigger())
         Q.qWait(20)
-        check("a file that is gone: a message, not in the list any more", len(boxes) == 1 and len(recent()) in (n, n - 1) and all(f not in a.text() for a in recent()), boxes)
+        check("a file that is gone: a message, not in the list any more", len(boxes) == 1 and len(recent()) in (n, n - 1) and all("recent && old" not in a.text() for a in recent()), boxes)
         M.app.setActiveFolder(M.rootFolder())
 
     def message(command):

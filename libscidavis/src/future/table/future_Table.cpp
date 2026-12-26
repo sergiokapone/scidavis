@@ -1096,9 +1096,13 @@ void Table::addRows()
 
 bool Table::fillProjectMenu(QMenu *menu)
 {
+    // the submenus of the last time: clear() of the menu leaves them
+    for (QMenu *old : menu->findChildren<QMenu *>("filled", Qt::FindDirectChildrenOnly))
+        old->deleteLater();
     menu->setTitle(tr("&Table"));
 
     QMenu *submenu = new QMenu(tr("S&et Column(s) As"), menu);
+    submenu->setObjectName("filled");
     submenu->addAction(action_set_as_x);
     submenu->addAction(action_set_as_y);
     submenu->addAction(action_set_as_z);
@@ -1111,6 +1115,7 @@ bool Table::fillProjectMenu(QMenu *menu)
     menu->addSeparator();
 
     submenu = new QMenu(tr("Fi&ll Selection with"), menu);
+    submenu->setObjectName("filled");
     submenu->addAction(action_fill_row_numbers);
     submenu->addAction(action_fill_random);
     menu->addMenu(submenu);

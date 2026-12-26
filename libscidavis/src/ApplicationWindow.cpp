@@ -3928,7 +3928,8 @@ void ApplicationWindow::importASCII(const QStringList &files, int import_mode,
 
 void ApplicationWindow::open()
 {
-    OpenProjectDialog *open_dialog = new OpenProjectDialog(this, d_extended_open_dialog);
+    const auto dialog = std::make_unique<OpenProjectDialog>(this, d_extended_open_dialog);
+    OpenProjectDialog *open_dialog = dialog.get();
     open_dialog->setDirectory(workingDir);
     auto &settings = getSettings();
     open_dialog->setCodec(settings.value("/General/Dialogs/LastUsedOriginLocale", "").toString());
@@ -4051,9 +4052,7 @@ void ApplicationWindow::openRecentProject()
     QAction *trigger = qobject_cast<QAction *>(sender());
     if (!trigger)
         return;
-    QString fn = trigger->text();
-    int pos = fn.indexOf(" ", 0);
-    fn = fn.right(fn.length() - pos - 1);
+    const QString fn = trigger->data().toString();
 
     QFile f(fn);
     if (!f.exists()) {
@@ -4253,7 +4252,7 @@ bool ApplicationWindow::loadProject(const QString &fn)
             return false;
         }
     } else
-        d_file_version = ((vl[0]).toInt() << 16) + ((vl[1]).toInt() << 8) + (vl[2]).toInt();
+        d_file_version = ((vl[0]).toInt() << 16) + (vl.value(1).toInt() << 8) + vl.value(2).toInt();
 
     projectname = fn;
     updateMainTitle();
@@ -5362,7 +5361,7 @@ void ApplicationWindow::openTemplate()
             }
             QStringList vl = l[1].split(".", Qt::SkipEmptyParts);
             if (fileType == "QtiPlot") {
-                d_file_version = 100 * (vl[0]).toInt() + 10 * (vl[1]).toInt() + (vl[2]).toInt();
+                d_file_version = 100 * vl.value(0).toInt() + 10 * vl.value(1).toInt() + vl.value(2).toInt();
                 if (d_file_version > 90) {
                     QMessageBox::critical(this, tr("File opening error"),
                                           tr("SciDAVis does not support QtiPlot template files "
@@ -5371,7 +5370,7 @@ void ApplicationWindow::openTemplate()
                     return;
                 }
             } else
-                d_file_version = ((vl[0]).toInt() << 16) + ((vl[1]).toInt() << 8) + (vl[2]).toInt();
+                d_file_version = ((vl[0]).toInt() << 16) + (vl.value(1).toInt() << 8) + vl.value(2).toInt();
 
             QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
 
@@ -6242,7 +6241,8 @@ void ApplicationWindow::exportLayer()
 
 void ApplicationWindow::exportAllGraphs()
 {
-    ImageExportDialog *ied = new ImageExportDialog(this, true, d_extended_export_dialog);
+    const auto dialog = std::make_unique<ImageExportDialog>(this, true, d_extended_export_dialog);
+    ImageExportDialog *ied = dialog.get();
     ied->setWindowTitle(tr("Choose a directory to export the graphs to"));
     QStringList tmp = ied->nameFilters();
     ied->setFileMode(QFileDialog::Directory);
@@ -7592,9 +7592,16 @@ void ApplicationWindow::exportPDF()
                                                  workingDir, "*.pdf");
     if (!fname.isEmpty()) {
         QFileInfo fi(fname);
-        QString baseName = fi.fileName();
-        if (!baseName.contains("."))
+        if (!fname.endsWith(".pdf", Qt::CaseInsensitive)) { // "run.1" too
             fname.append(".pdf");
+            if (QFile::exists(fname) // the file dialog asked about the other name
+                && QMessageBox::question(this, tr("Overwrite file?"),
+                                         tr("A file called: <p><b>%1</b><p>already exists. "
+                                            "Do you want to overwrite it?")
+                                                 .arg(fname))
+                        != QMessageBox::Yes)
+                return;
+        }
 
         workingDir = fi.absolutePath();
 
@@ -8674,7 +8681,8 @@ void ApplicationWindow::hideActiveWindow()
 
 void ApplicationWindow::hideWindow(MyWidget *w)
 {
-    hiddenWindows.append(w);
+    if (!hiddenWindows.contains(w)) // twice in the list it would stay hidden after it is shown
+        hiddenWindows.append(w);
     w->setHidden();
     emit modified();
 }
@@ -8957,9 +8965,11 @@ void ApplicationWindow::windowsMenuActivated(bool checked)
     int id = act->data().toInt();
 
     QList<QMdiSubWindow *> windows = d_workspace.subWindowList();
-    MyWidget *w = qobject_cast<MyWidget *>(windows.at(id));
+    MyWidget *w = qobject_cast<MyWidget *>(windows.value(id));
     if (w) {
-        w->showNormal();
+        if (w->isHidden() || w->isMinimized())
+            w->showNormal();
+        d_workspace.setActiveSubWindow(w); // a maximized window stays so
         w->setFocus();
         if (hidden(w)) {
             hiddenWindows.takeAt(hiddenWindows.indexOf(w));
@@ -13613,32 +13623,26 @@ ApplicationWindow *ApplicationWindow::importOPJ(const QString &filename [[maybe_
 
 void ApplicationWindow::deleteFitTables()
 {
-    QList<MyWidget *> *mLst = new QList<MyWidget *>();
-    QList<MyWidget *> windows = windowsList();
-    for (int i = 0; i < int(windows.count()); i++) {
-        if (windows.at(i)->inherits("MultiLayer"))
-            mLst->append(windows.at(i));
-    }
-
-    foreach (MyWidget *ml, *mLst) {
-        if (ml->inherits("MultiLayer")) {
-            QWidgetList lst = ((MultiLayer *)ml)->graphPtrs();
-            foreach (QWidget *widget, lst) {
-                QList<QwtPlotCurve *> curves = ((Graph *)widget)->fitCurvesList();
-                foreach (QwtPlotCurve *c, curves) {
-                    if (((PlotCurve *)c)->type() != Graph::Function) {
-                        Table *t = ((DataCurve *)c)->table();
-                        if (!t)
-                            continue;
-
-                        t->askOnCloseEvent(false);
-                        t->close();
-                    }
-                }
+    // first the list: closing a table deletes its curves, and the peaks of one fit share a table
+    QList<QPointer<Table>> tables;
+    foreach (MyWidget *w, windowsList()) {
+        auto *ml = qobject_cast<MultiLayer *>(w);
+        if (!ml)
+            continue;
+        foreach (QWidget *widget, ml->graphPtrs())
+            foreach (QwtPlotCurve *c, ((Graph *)widget)->fitCurvesList()) {
+                if (((PlotCurve *)c)->type() == Graph::Function)
+                    continue;
+                Table *t = ((DataCurve *)c)->table();
+                if (t && !tables.contains(t))
+                    tables << t;
             }
-        }
     }
-    delete mLst;
+    for (const QPointer<Table> &t : std::as_const(tables))
+        if (t) {
+            t->askOnCloseEvent(false);
+            t->close();
+        }
 }
 
 QList<MyWidget *> ApplicationWindow::windowsList()
@@ -13676,7 +13680,8 @@ void ApplicationWindow::openLastProject()
     const QString fn = recentProjects.first();
     if (!QFile::exists(fn))
         return;
-    open(fn);
+    if (!open(fn))
+        return; // it could not be read: this window stays
     // a project file is opened in a new window and this (empty) one is closed
     if (fn.endsWith(".sciprj", Qt::CaseInsensitive) || fn.endsWith(".sciprj.gz", Qt::CaseInsensitive)
         || fn.endsWith(".qti", Qt::CaseInsensitive) || fn.endsWith(".qti.gz", Qt::CaseInsensitive)
@@ -13716,7 +13721,7 @@ void ApplicationWindow::updateRecentDataList()
     recentData->clear();
     for (int i = 0; i < recentDataFiles.size(); i++) {
         QAction *a = recentData->addAction("&" + QString::number(i + 1) + " "
-                                           + QFileInfo(recentDataFiles[i]).fileName());
+                                           + QFileInfo(recentDataFiles[i]).fileName().replace("&", "&&"));
         a->setData(recentDataFiles[i]);
         a->setToolTip(recentDataFiles[i]);
         connect(a, SIGNAL(triggered()), this, SLOT(openRecentData()));
@@ -13762,9 +13767,13 @@ void ApplicationWindow::updateRecentProjectsList()
     foreach (QAction *action, recent->actions())
         action->deleteLater();
 
-    for (int i = 0; i < (int)recentProjects.size(); i++)
-        connect(recent->addAction("&" + QString::number(i + 1) + " " + recentProjects[i]),
-                SIGNAL(triggered()), this, SLOT(openRecentProject()));
+    for (int i = 0; i < (int)recentProjects.size(); i++) {
+        QString shown = recentProjects[i];
+        QAction *a = recent->addAction("&" + QString::number(i + 1) + " "
+                                       + shown.replace("&", "&&")); // else "a&b" is shown as "ab"
+        a->setData(recentProjects[i]);
+        connect(a, SIGNAL(triggered()), this, SLOT(openRecentProject()));
+    }
 
     if (!recentProjects.isEmpty())
         recent->addSeparator();
@@ -14007,14 +14016,14 @@ void ApplicationWindow::parseCommandLineArguments(const QStringList &args)
                     this, tr("File opening error"),
                     tr("<b>%1</b> is a directory, please specify a file name!").arg(file_name));
             return;
+        } else if (!fi.exists()) { // before isReadable(): that is false for it, too
+            QMessageBox::critical(this, tr("File opening error"),
+                                  tr("The file: <b>%1</b> doesn't exist!").arg(file_name));
+            return;
         } else if (!fi.isReadable()) {
             QMessageBox::critical(this, tr("File opening error"),
                                   tr("You don't have the permission to open this file: <b>%1</b>")
                                           .arg(file_name));
-            return;
-        } else if (!fi.exists()) {
-            QMessageBox::critical(this, tr("File opening error"),
-                                  tr("The file: <b>%1</b> doesn't exist!").arg(file_name));
             return;
         }
 
@@ -14710,7 +14719,8 @@ void ApplicationWindow::setShowWindowsPolicy(bool checked)
         foreach (MyWidget *widget, lst) {
             if (!widget)
                 continue;
-            hiddenWindows.append(widget);
+            if (!hiddenWindows.contains(widget))
+                hiddenWindows.append(widget);
             widget->hideInTabs();
             setListView(widget->name(), tr("Hidden"));
         }

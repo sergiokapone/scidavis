@@ -231,6 +231,8 @@ void MyWidget::setMinimized()
 
 void MyWidget::setMaximized()
 {
+    if (isMinimized())
+        showNormal(); // Qt gives a minimized window only its normal size at the first showMaximized()
     showMaximized();
     w_status = Maximized;
     emit statusChanged(this);
