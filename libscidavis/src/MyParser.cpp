@@ -194,7 +194,7 @@ QString MyParser::explainFunction(int index)
         blabla = QT_TRANSLATE_NOOP("MuParserScripting", "ln(x):\n Calculate natural logarithm log_e.");
         break;
     case 27:
-        blabla = QT_TRANSLATE_NOOP("MuParserScripting", "log(x):\n Calculate decimal logarithm log_10.");
+        blabla = QT_TRANSLATE_NOOP("MuParserScripting", "log(x):\n Calculate natural logarithm log_e, the same as ln(x).");
         break;
     case 28:
         blabla = QT_TRANSLATE_NOOP("MuParserScripting", "log2(x):\n Calculate binary logarithm log_2.");

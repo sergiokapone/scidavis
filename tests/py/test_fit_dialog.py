@@ -121,6 +121,28 @@ def tests():
         check("no message", not messages, messages)
 
     @case
+    def explanations():
+        def work(f):
+            page = [i for i in range(f.category.count()) if f.category.item(i).text() == "Basic"][0]
+            f.category.setCurrentRow(page)
+            shown = [e for e in f.edit.findChildren(W.QTextEdit) if e.isReadOnly()][0]
+            wrong = []
+            for i in range(f.functions.count()):
+                f.functions.setCurrentRow(i)
+                name, told = f.functions.item(i).text().split("(")[0], shown.toPlainText()
+                if not told.startswith(name + "(") or name == "log" and "natural" not in told:
+                    wrong.append((name, told))
+            check("each function has its own explanation", f.functions.count() > 30 and not wrong, wrong)
+            f.own("step", "a", "(x==1)?a:a", save=True)
+            f.functions.setCurrentRow(f.user().index("step"))
+            f.use.setChecked(True)
+            check("a formula with == is not cut", f.formula.toPlainText() == "(x==1)?a:a", f.formula.toPlainText())
+            f.functions.setCurrentRow(f.user().index("step"))
+            f.press(f.edit, "Remove")
+        dialog(work)
+        check("no message", not messages, messages)
+
+    @case
     def functions_in_functions():
         def work(f):
             check("no functions at first", f.user() == [], f.user())

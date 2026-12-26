@@ -270,7 +270,7 @@ double MuParserScript::tableColumn_Function(double columnIndex)
                                   .arg(thisTable->objectName()));
     int row = qRound(s_currentInstance->m_variables["i"]) - 1;
     if (column->isInvalid(row))
-        throw new EmptySourceError();
+        throw EmptySourceError();
     return column->valueAt(row);
 }
 
@@ -307,7 +307,7 @@ double MuParserScript::tableColumn__Function(const mu::string_type::value_type *
                 tr("There's no column %1 in table %2!").arg(qRound(columnIndex)).arg(tableName));
     int row = qRound(s_currentInstance->m_variables["i"]) - 1;
     if (column->isInvalid(row))
-        throw new EmptySourceError();
+        throw EmptySourceError();
     return column->valueAt(row);
 }
 
@@ -327,7 +327,7 @@ double MuParserScript::tableCellFunction(const mu::string_type::value_type *colu
         return NAN; // failsafe, shouldn't happen
     int row = qRound(rowIndex) - 1;
     if (column->isInvalid(row))
-        throw new EmptySourceError();
+        throw EmptySourceError();
     return column->valueAt(row);
 }
 
@@ -354,7 +354,7 @@ double MuParserScript::tableCell_Function(double columnIndex, double rowIndex)
                                   .arg(thisTable->objectName()));
     int row = qRound(rowIndex) - 1;
     if (column->isInvalid(row))
-        throw new EmptySourceError();
+        throw EmptySourceError();
     return column->valueAt(row);
 }
 
@@ -538,7 +538,7 @@ bool MuParserScript::translateLegacyFunctions(QString &input)
                 break;
             case ',':
                 if (parenthesisLevel == 1) {
-                    arguments << currentArgument;
+                    arguments << currentArgument.trimmed();
                     currentArgument.clear();
                 } else
                     currentArgument += ',';
@@ -548,7 +548,7 @@ bool MuParserScript::translateLegacyFunctions(QString &input)
                 break;
             }
         }
-        arguments << currentArgument;
+        arguments << currentArgument.trimmed(); // col( "a" ) is col("a")
 
         // select replacement function call
         Table *table = qobject_cast<Table *>(Context);
@@ -668,34 +668,34 @@ bool MuParserScript::compile(bool asFunction)
 {
     Q_UNUSED(asFunction); // only needed for Python
 
-    QString intermediate = Code.trimmed(); // pre-processed version of #Code
-
-    // remove comments
-    bool inString = false;
-    int commentStart = -1;
-    for (int i = 0; i < intermediate.size(); i++)
-        switch (intermediate.at(i).toLatin1()) {
-        case '"':
-            if (commentStart < 0)
-                inString = !inString;
-            break;
-        case '#':
-            if (!inString && commentStart < 0)
-                commentStart = i;
-            break;
-        case '\n':
-            if (commentStart >= 0) {
-                intermediate.remove(commentStart, i - commentStart);
-                i = commentStart;
-                commentStart = -1;
-            }
-            break;
+    // Comments are removed, new lines and semicolons become the commas of muParser; what is between quotes
+    // stays as it is. Separators before the first and after the last expression are left out.
+    QString intermediate; // pre-processed version of #Code
+    bool inString = false, separator = false;
+    for (int i = 0; i < Code.size(); i++) {
+        const QChar c = Code.at(i);
+        if (inString) {
+            intermediate += c;
+            if (c == '\\' && i + 1 < Code.size())
+                intermediate += Code.at(++i);
+            else if (c == '"')
+                inString = false;
+        } else if (c == '#') {
+            while (i + 1 < Code.size() && Code.at(i + 1) != '\n')
+                i++;
+        } else if (c == '\n' || c == ';') {
+            separator = true;
+        } else if (c.isSpace()) {
+            if (!separator && !intermediate.isEmpty())
+                intermediate += ' ';
+        } else {
+            if (separator && !intermediate.isEmpty())
+                intermediate += ", ";
+            separator = false;
+            inString = c == '"';
+            intermediate += c;
         }
-    if (commentStart >= 0)
-        intermediate.remove(commentStart, intermediate.size() - commentStart);
-
-    // simplify statement separators
-    intermediate.replace(QRegularExpression("([;\\n]\\s*)+"), ", ");
+    }
 
     // recursively translate legacy functions col(), tablecol() and cell()
     if (Context && Context->inherits("Table"))

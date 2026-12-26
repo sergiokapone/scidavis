@@ -471,6 +471,7 @@ bool Table::recalculate(int col, bool only_selected_rows)
         switch (col_ptr->columnMode()) {
         case SciDAVis::ColumnMode::Numeric: {
             QVector<qreal> results(end_row - start_row + 1);
+            QList<int> empty; // the value of an empty cell is not 0
             for (int i = start_row; i <= end_row; i++) {
                 colscript->setInt(i + 1, "i");
                 ret = colscript->eval();
@@ -479,12 +480,20 @@ bool Table::recalculate(int col, bool only_selected_rows)
                     QApplication::restoreOverrideCursor();
                     return false;
                 }
-                if (ret.canConvert<double>())
-                    results[i - start_row] = ret.toDouble();
-                else
-                    results[i - start_row] = NAN;
+                bool number = false;
+                const double value = ret.toDouble(&number);
+                results[i - start_row] = number ? value : NAN;
+                if (!number)
+                    empty << i;
             }
             col_ptr->replaceValues(start_row, results);
+            for (int k = 0; k < empty.size();) { // in pieces of neighbours: each is a step of the undo stack
+                int last = k;
+                while (last + 1 < empty.size() && empty[last + 1] == empty[last] + 1)
+                    last++;
+                col_ptr->setInvalid(Interval<int>(empty[k], empty[last]));
+                k = last + 1;
+            }
             break;
         }
         default: {

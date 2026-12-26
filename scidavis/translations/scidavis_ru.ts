@@ -10304,9 +10304,9 @@ p, li { white-space: pre-wrap; }
     <message>
         <location filename="../../libscidavis/src/MuParserScripting.cpp" line="110"/>
         <source>log(x):
- Calculate decimal logarithm log_10.</source>
+ Calculate natural logarithm log_e, the same as ln(x).</source>
         <translation>log(x):
- Вычислить десятичный логарифм log_10.</translation>
+ Вычисляет натуральный логарифм log_e, то же, что ln(x).</translation>
     </message>
     <message>
         <location filename="../../libscidavis/src/MuParserScripting.cpp" line="112"/>

@@ -613,7 +613,7 @@ NumericDateTimeBaseFilter *Column::numericDateTimeBaseFilter() const
 bool Column::isInvalid(int row) const
 {
     // a column may be shorter than its table: there is nothing in the other rows
-    return row >= rowCount() || d_column_private->isInvalid(row);
+    return row < 0 || row >= rowCount() || d_column_private->isInvalid(row);
 }
 
 bool Column::isInvalid(Interval<int> i) const

@@ -724,6 +724,10 @@ void CodeEdit::chooseFont()
 void CodeEdit::insertFunction(const QString &fname)
 {
     const QString marked = selectedText();
+    if (fname.contains('?')) { // the condition is not a function
+        replaceSelectedText("(" + marked + ")?():()");
+        return;
+    }
     replaceSelectedText(fname + "(" + marked + ")");
     if (marked.isEmpty()) { // nothing selected: the cursor goes between the brackets
         int l, i;
@@ -873,6 +877,7 @@ void CodeEdit::contextMenuEvent(QContextMenuEvent *e)
     // the math functions of the scripting language: for muParser notes, not for Python code
     const bool pythonCode = (d_kind == Python) || scriptEnv->objectName().compare("Python", Qt::CaseInsensitive) == 0;
     if (code && !pythonCode) {
+        qDeleteAll(functionsMenu->findChildren<QMenu *>(Qt::FindDirectChildrenOnly)); // clear() keeps them
         functionsMenu->clear();
         const QStringList flist = scriptEnv->mathFunctions();
         QMenu *submenu = nullptr;

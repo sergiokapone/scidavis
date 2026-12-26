@@ -10,6 +10,8 @@
 - Fixes: A figure style painted error bars in a colour of their own; they take the colour of their curve now.
 - New error bars start at the edge of the symbol and are not drawn over it ("Through Symbol" is off); in saved projects nothing changes.
 - Export to gnuplot and pgfplots: bars, histograms, areas and error bars are exported as such, not as lines; curves of the right and top axes go to these axes; axes with dates, months, days and texts keep their labels. Curves that cannot be exported (pie charts, box plots, vectors, maps) are named in a message.
+- Fixes: Formulas (muParser): cell(1, i+1) in the last row, or any empty cell read by its row, crashed the program; an empty cell counted as 0 and now gives an empty cell; a comment or an empty line before the formula, a semicolon after it, spaces before the name of a column and names with ";" or "#" are accepted.
+- Fixes: The description of log() promised a decimal logarithm; it is and was the natural one, as in Python (log10 is the decimal one). The condition ()?():() is inserted without brackets around; one Undo in a formula field takes back one change; in the fit dialog a formula with "==" is not cut.
 - Fixes: Main window: dropped files with a dot in the name (run.1.csv, photo.2026.png) were ignored; Cascade showed windows of other folders; the properties of the project were those of the open folder.
 - Fixes: A project file without its end (a full disk, no power) or that is not a project could hang or crash the program; now its complete windows are opened, with a message. A project in a folder like "data.org" was taken for a file of Origin.
 - Fixes: The largest value was missing in a histogram when it was a whole number.

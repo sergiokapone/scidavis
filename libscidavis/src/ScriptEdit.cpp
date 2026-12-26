@@ -205,6 +205,7 @@ void ScriptEdit::contextMenuEvent(QContextMenuEvent *e)
         menu->addAction(actionAutoexec);
     }
 
+    qDeleteAll(functionsMenu->findChildren<QMenu *>(Qt::FindDirectChildrenOnly)); // clear() keeps them
     functionsMenu->clear();
     functionsMenu->setTearOffEnabled(true);
     QStringList flist = scriptEnv->mathFunctions();
@@ -276,6 +277,13 @@ void ScriptEdit::insertFunction(const QString &fname)
 {
     QTextCursor cursor = textCursor();
     QString markedText = cursor.selectedText();
+    if (fname.contains('?')) { // the condition is not a function
+        const int start = cursor.selectionStart();
+        cursor.insertText("(" + markedText + ")?():()");
+        cursor.setPosition(start + 1 + (markedText.isEmpty() ? 0 : markedText.size() + 3));
+        setTextCursor(cursor);
+        return;
+    }
     cursor.insertText(fname + "(" + markedText + ")");
     if (markedText.isEmpty()) {
         // if no text is selected, place cursor inside the ()
@@ -308,6 +316,8 @@ void ScriptEdit::handleContentsChange(int position, int, int)
         return; // otherwise we overwrite our own changes
     QTextCursor cursor = textCursor();
     cursor.setPosition(position);
+    if (cursor.blockFormat().background().style() == Qt::NoBrush)
+        return; // nothing to clean, and no step for Undo that does nothing
     cursor.mergeBlockFormat(d_fmt_default);
 }
 
@@ -437,7 +447,9 @@ bool ScriptEdit::executeAll()
     myScript->setCode(toPlainText());
     printCursor.movePosition(QTextCursor::End, QTextCursor::MoveAnchor);
     printCursor.insertText("\n");
-    return myScript->exec();
+    const bool ok = myScript->exec();
+    d_error = false; // or the next line that is right would be red
+    return ok;
 }
 
 void ScriptEdit::evaluate()
@@ -520,8 +532,11 @@ QString ScriptEdit::importASCII(const QString &filename)
     }
     QTextStream s(&file);
     s.setEncoding(QStringConverter::Utf8);
-    while (!s.atEnd())
-        insertPlainText(s.readLine() + "\n");
+    QString text = s.readAll(); // in one step, for Undo
+    text.replace("\r\n", "\n");
+    if (!text.isEmpty() && !text.endsWith('\n'))
+        text += '\n';
+    insertPlainText(text);
     file.close();
     return f;
 }

@@ -994,8 +994,7 @@ void FitDialog::showExpression(int function)
         setFunction(boxUseBuiltIn->isChecked());
     } else if (categoryBox->currentRow() == 0) {
         if (d_user_functions.size() > function) {
-            QStringList l = d_user_functions[function].split("=");
-            explainBox->setText(l[1]);
+            explainBox->setText(d_user_functions[function].section('=', 1)); // "==" can be in the formula
         } else
             explainBox->clear();
         setFunction(boxUseBuiltIn->isChecked());
